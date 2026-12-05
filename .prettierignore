@@ -1,0 +1,7 @@
+.next
+.next-verify
+node_modules
+android
+package-lock.json
+public/fonts
+docs/screenshots

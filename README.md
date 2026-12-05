@@ -1,195 +1,197 @@
-# HangUp — Real-Time Multilingual AI Anti-Scam Co-Pilot
+# HangUp — AI Anti-Scam Co-Pilot (Fraud Shield)
 
-> Built from scratch for **PromptWars x Quad (Theme: Fraud Shield)**.
+Spot and stop Indian phone, video-call, and message scams **during the hook stage** before sending money or sharing an OTP.
 
-**HangUp** helps scared, non-tech-savvy people in India and abroad spot and stop phone, video-call, screenshot, and message scams **while they are happening**—during the "hook" stage (fear, fake authority, forced secrecy, and payment pressure) before money or OTPs are lost.
+[![CI](https://github.com/cheranrajamanikam/Hang-Up/actions/workflows/ci.yml/badge.svg)](https://github.com/cheranrajamanikam/Hang-Up/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 
----
-
-## What Is New in Phase 4
-
-- **5-Language Multilingual UI, AI & Voice (`lib/i18n.js`, top-bar selector):** English India (`en-IN`), English Canada (`en-CA`), Tamil (`ta-IN`), Hindi (`hi-IN`), and Malayalam (`ml-IN`), plus Hinglish/Tanglish/Manglish input with verbatim quotes preserved in the original script.
-- **Live Scam Call Simulation (`Call Demo` tab):** Continuous browser `SpeechRecognition` (with 5-second Sarvam STT chunk fallback and typed fallback), live ~6s/15-word analysis agent loop, live 3D Guardian Shield & Script Tracker updates, and a safe state machine (`LISTENING -> WARNING -> HANG UP NOW`). Includes a word-by-word **Play demo script** showcase per language.
-- **Screenshot OCR + Analysis (`/api/analyze-image` & Share Target v2):** Client-side canvas compression (`<= 1600px`, `< 2 MB`), Gemini Flash multimodal extraction + analysis, and Android image sharing via `POST /api/share`.
-- **Add What They Said Next:** Append follow-up caller lines directly inside Victim View and Evidence to update risk and next-move predictions live.
-- **Heuristic Link Checker (`lib/rules.js`):** Flags shorteners, lookalike bank/govt domains, odd TLDs, raw IP URLs, punycode, and insecure `http://` login links (*clearly labeled as a heuristic check, not a safety guarantee*).
-- **Family Safe Word (`Settings`):** Stored on-device in `localStorage` and woven into relative-in-trouble advice and `"What to say"` scripts.
-- **Scam-Type Playbooks + Rate Limiting:** Specialized rules & prompts for job fees, investment/trading groups, courier/customs fees, fake KYC links, fake customer care/ads, digital arrest, and relative emergencies; per-IP rate limiting (Upstash Redis REST or in-memory fallback).
-- **Optional Supabase Auth + History & Multilingual PDF Exports (`/login` & `History` tab):** Email/password + Google sign-in with strict Row Level Security (`supabase/schema.sql`), plus Guest mode on device. Filterable/searchable history with AI summaries, full call transcripts, TXT/JSON downloads, and client-side **Noto Sans PDFs** supporting English, Tamil, Hindi, and Malayalam.
-- **3D UI Refresh (`ENABLE_3D`):** Lazy-loaded draggable `react-three-fiber` **Guardian Shield** reacting to risk & verdict pulses, flippable 3D-depth Script Tracker cards, desktop cursor tilt/sheen, and parallax light beams (auto-falls back to static CSS ring on WebGL-less, low-power, mobile `< 768px`, or `prefers-reduced-motion` devices).
+- **Repository:** https://github.com/cheranrajamanikam/Hang-Up
+- **Live Demo:** _Add your Render/Vercel URL after deploying_ (`render.yaml` & `vercel.json` included)
+- **Demo Video:** _Add your walkthrough link here_ (see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md))
 
 ---
 
-## Architecture
+## The Problem & Who It Helps
 
-```text
-+-----------------------------------------------------------------------------+
-|  Browser / Android PWA (Next.js App Router, Tailwind CSS, Poppins)          |
-|                                                                             |
-|  [Check]  [Call Demo]  [Evidence]  [Respond]  [History & Summary]  [/login] |
-|     |          |           |           |               |                    |
-|     +---> Client Image Compress    3D Shield      Noto Sans PDF/TXT/JSON    |
-|     +---> Browser SpeechRec / 5s WAV Chunks       Supabase Auth + RLS Sync  |
-|  [/api/share -> /share] (Text + Image Web Share Target v2)                  |
-+------------------------------------+----------------------------------------+
-                                     | HTTPS POST (Text / 30s Clip / <2MB Img)
-                                     v
-+-----------------------------------------------------------------------------+
-|  Next.js Server Routes (Per-IP Rate Limited, API Keys Server-Side Only)     |
-|                                                                             |
-|  POST /api/analyze        ---> lib/rules.js (incl. Link Checker)            |
-|                                + Gemini Flash REST (10s timeout, 1 retry)   |
-|  POST /api/analyze-image  ---> Gemini Multimodal OCR + lib/rules.js fuse    |
-|  POST /api/transcribe     ---> Sarvam STT (saaras:v4, auto language detect) |
-|  POST /api/speak          ---> Sarvam Translate (mayura:v1)                 |
-|                                + Sarvam TTS (bulbul:v4-flash) / browser CA  |
-+-----------------------------------------------------------------------------+
+Modern digital scams in India—such as fake **"digital arrest"** video calls by "CBI / TRAI / Customs", urgent KYC expiry links, courier customs fees, prepaid job tasks, VIP trading groups, and distressed relative impersonations—succeed by triggering **fear, urgency, secrecy, and isolation** inside the first 60 seconds.
+
+HangUp is designed first for:
+
+- **Elderly parents** who need calm, `18px+`, high-contrast instructions (`HANG UP NOW`, `What to say`, `Alert my family`, `1930 / cybercrime.gov.in`) instead of technical jargon.
+- **First-time smartphone users** on budget Android devices with Tamil, Hindi, Malayalam, or English guidance and Read Aloud voice support.
+- **Students & job seekers** targeted by prepaid work-from-home offers, fake courier fees, and investment groups.
+
+---
+
+## Challenge Coverage Matrix
+
+| Scam Challenge / Vector                            | How HangUp Covers It                                                                                                                                                            | Where Implemented                                             |
+| :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------ |
+| **"Hook stage" escalation**                        | Models progressive stages (`Contact` -> `Authority` -> `Fear` -> `Isolation` -> `Payment`) and predicts what the caller will ask next.                                          | `lib/config.js`, `components/EvidenceTab.js`                  |
+| **Digital Arrest & Fake Police / CBI / ED / TRAI** | Explicitly debunks fake video-call arrests (_"digital arrest does not exist in law"_), rejects "RBI safe account" claims, and triggers full-screen intervention (`risk >= 85`). | `lib/rules.js`, `lib/analyze.js`, `components/VictimView.js`  |
+| **Fake KYC / Bank Block Links**                    | Detects lookalike bank/govt domains, HTTP login paths, raw IPs, URL shorteners, punycode, and odd TLDs alongside OTP/APK asks.                                                  | `inspectLinks` in `lib/rules.js`, `components/LinksCard.js`   |
+| **Courier / Customs / Utility Scams**              | Flags FedEx/DHL/India Post customs fee hooks and AnyDesk/TeamViewer remote-access traps.                                                                                        | `lib/rules.js`, `lib/analyze.js`                              |
+| **Job Offers & VIP Investment Groups**             | Warns against upfront registration/training deposits, task fees, guaranteed trading returns, and withdrawal "taxes".                                                            | `lib/rules.js`, `lib/analyze.js`                              |
+| **Fake Customer Care Websites / Ads**              | Flags search-ad refund helplines, support-app downloads, and QR/PIN-to-receive traps.                                                                                           | `lib/rules.js`, `lib/analyze.js`                              |
+| **Relative in Trouble**                            | Guides callers to hang up, call the saved family number directly, and verify using their on-device **Family Safe Word**.                                                        | `components/SettingsModal.js`, `components/VictimView.js`     |
+| **Urgency & Secrecy Tactics**                      | Detects regional isolation phrases (_"kisi ko mat batana"_, _"yarukkum sollatha"_, _"aarodum parayaruthu"_) in live calls & text.                                               | `lib/rules.js`, `lib/analyze.js`, `components/CallDemoTab.js` |
+
+---
+
+## Key Features
+
+- **Victim View & `>= 85` Intervention:** High-contrast plain instruction (`18px+`), `Read it aloud` (Sarvam TTS / browser speech), `What to say` 2-line script, `Alert my family` WhatsApp prefill, and `1930` / `cybercrime.gov.in` / `Chakshu` reporting routing.
+- **Live Call Simulation (`Call Demo`):** Analyzes speech supplied by the user via Web Speech API or 5s `MediaRecorder` -> Sarvam STT clips (plus a ~3 words/sec **Play demo script** across all 5 languages) updating risk, 5-stage **Script Tracker**, and 3D **Guardian Shield** live.
+- **Evidence Console:** KPIs, interactive flippable 5-stage **Scam Script Tracker**, clickable verbatim quote highlights (_every quote verified as a literal substring_), heuristic **Links** card, and **"Add what they said next"** multi-turn append.
+- **Multimodal Screenshot OCR & Android Share Target:** Compresses Android camera/gallery screenshots (`<= 1600px`, `< 2 MB`), extracts visible text via Gemini, and accepts text/images from the Android Share sheet via `/api/share` -> `/share`.
+- **Cloud Auth or Zero-Setup Guest History & PDFs:** Optional Supabase email/Google login (`analyses` table with RLS) or local Guest history, filterable search, TXT/JSON downloads, and Noto Sans Indic PDFs (English, Tamil, Hindi, Malayalam).
+
+---
+
+## How It Works & Fallback Chain
+
+```mermaid
+flowchart LR
+    U[User: Text / Voice / Screenshot / Share] --> R["1. Deterministic Indian Rules\n(lib/rules.js)"]
+    U --> C["2. 1h AI Cache\n(SHA-256 of input+lang)"]
+    R --> G1["3a. Gemini Primary\n(gemini-3.5-flash-lite, 10s timeout)"]
+    G1 -->|fail/429/5xx| G2["3b. Gemini Secondary\n(gemini-3.8-flash)"]
+    G2 -->|fail + key 2| G3["3c. GEMINI_API_KEY_2\n(round-robin)"]
+    G3 -->|open circuit / offline| RB["3d. Rules-Only Mode\n('basic check (AI unavailable)')"]
+    G1 & G2 & G3 --> F["4. Safe Score & Verbatim Quote Fusion\n(lib/analyze.js)"]
+    F --> UI[Victim View / Evidence / Respond / History]
 ```
 
----
+Full architectural details and engineering trade-offs live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 
-## Multilingual Support
+### The Scam Script Model
 
-| Language | Code | UI Labels | Gemini Analysis & Summary | Verbatim Quotes | Read Aloud (TTS) |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| English (India) | `en-IN` | Translated (`lib/i18n.js`) | Native English (India) | Original input | Sarvam `bulbul:v4-flash` (`en-IN`) + browser fallback |
-| English (Canada) | `en-CA` | Translated (`lib/i18n.js`) | Native English (Canada) | Original input | Browser `speechSynthesis` (`lang="en-CA"`) |
-| Tamil | `ta-IN` | Translated (`lib/i18n.js`) | Native Tamil (+ Tanglish input) | Original script | Sarvam `bulbul:v4-flash` (`ta-IN`) + browser fallback |
-| Hindi | `hi-IN` | Translated (`lib/i18n.js`) | Native Hindi (+ Hinglish input) | Original script | Sarvam `bulbul:v4-flash` (`hi-IN`) + browser fallback |
-| Malayalam | `ml-IN` | Translated (`lib/i18n.js`) | Native Malayalam (+ Manglish input) | Original script | Sarvam `bulbul:v4-flash` (`ml-IN`) + browser fallback |
+HangUp tracks five observable escalation stages:
 
----
-
-## Scam Script Model (`Script Tracker`)
-
-HangUp tracks five live hook stages inside a 3D flippable pipeline:
-
-1. **Contact** — Unsolicited call, new/friend's number, or urgent SMS.
-2. **Authority claim** — Impersonates CBI, Police, ED, Customs, TRAI, RBI, bank staff, or an urgent relative.
-3. **Fear/accusation** — Fake warrants, seized parcels, blocked accounts, or panic deadlines.
-4. **Isolation (secrecy)** — Commands not to hang up or tell family (`"kisi ko mat batana"` / `"yarukkum sollatha"` / `"aarodum parayaruthu"`).
-5. **Payment demand** — Demands UPI transfers, `"safe account"` deposits, OTP/PIN/CVV, or screen-sharing apps.
+1. **Contact** — Unsolicited call, new number, or urgent message opens the hook.
+2. **Authority claim** — Impersonates CBI, Police, TRAI, RBI, bank staff, or an urgent relative.
+3. **Fear / accusation** — Drugs/passport parcels, fake warrants, electricity cutoffs, or emergencies.
+4. **Isolation (secrecy)** — Pressure not to disconnect or tell family.
+5. **Payment demand** — UPI transfers, "RBI safe accounts", OTP/PIN/CVV, or screen-sharing apps.
 
 ---
 
-## Honest Limits
+## Tech Stack & Choices
 
-- **Simulation only — no real call interception:** `Call Demo` analyzes speech you provide on speakerphone or via demo script; HangUp never intercepts, records, or ends phone calls. The user must tap the red End Call button themselves.
-- **Not legal or financial advice:** HangUp provides calm safety guidance only.
-- **No identity verification or deepfake detection:** HangUp analyzes text/transcribed text patterns only; it cannot verify who a caller truly is or detect AI voice clones or deepfakes.
-- **Heuristic link checks only:** The Links card uses pattern heuristics (`lib/rules.js`) and is not a malware scanner or safety guarantee.
-- **Zero audio/image retention:** Audio clips and screenshot images are analyzed transiently in memory and never stored in Supabase or on disk.
-- **Platform difference:** Android Chrome supports PWA install + text/image Share Target; iPhone Safari supports **Add to Home Screen** only.
-- **Small self-written test set:** The 24-scenario eval suite checks core patterns and controls, not every real-world scam variation.
+| Layer                 | Choice                                                                | Why Chosen                                                                                                                            |
+| :-------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| **Framework & UI**    | Next.js 16 (App Router, JS), Tailwind CSS v4, Poppins                 | Fast SSR/API routes, clean PWA static routing, minimal first-load bundle with lazy 3D & PDF chunks.                                   |
+| **Reasoning & OCR**   | Google Gemini Flash (`gemini-3.5-flash-lite` -> `gemini-3.8-flash`)   | Fast structured JSON responses + native multimodal screenshot OCR across Indian scripts & Hinglish/Tanglish/Manglish.                 |
+| **Indian Voice**      | Sarvam AI (`saaras:v4`, `mayura:v1`, `bulbul:v4-flash` / `bulbul:v3`) | Built specifically for Indian regional languages (`ta-IN`, `hi-IN`, `ml-IN`, `en-IN`), with browser speech fallback when unavailable. |
+| **Auth & Cloud Sync** | Supabase Auth & PostgreSQL (RLS)                                      | Optional zero-backend-boilerplate per-user storage (`auth.uid() = user_id`), falling back smoothly to device Guest mode.              |
+| **3D & Exports**      | `@react-three/fiber`, Three.js, lazy `jsPDF` + Noto Sans TTFs         | Progressive 3D Guardian Shield (auto-disables `< 30 FPS` or mobile) and crisp Indic glyph shaping in PDFs.                            |
 
 ---
 
-## How to Run Locally & Environment Variables
+## Multilingual Matrix
+
+| Language         | Code    | UI Dictionary | Gemini Analysis       | Read Aloud Provider                 | PDF Font             |
+| :--------------- | :------ | :------------ | :-------------------- | :---------------------------------- | :------------------- |
+| English (India)  | `en-IN` | Included      | Included              | Sarvam TTS (Browser fallback)       | Noto Sans            |
+| English (Canada) | `en-CA` | Included      | Included              | Browser `speechSynthesis` (`en-CA`) | Noto Sans            |
+| Tamil            | `ta-IN` | Included      | Included (+ Tanglish) | Sarvam Translate + TTS              | Noto Sans Tamil      |
+| Hindi            | `hi-IN` | Included      | Included (+ Hinglish) | Sarvam Translate + TTS              | Noto Sans Devanagari |
+| Malayalam        | `ml-IN` | Included      | Included (+ Manglish) | Sarvam Translate + TTS              | Noto Sans Malayalam  |
+
+---
+
+## Quick Start & Deployment
+
+### Local Development
 
 ```bash
 git clone https://github.com/cheranrajamanikam/Hang-Up.git
 cd Hang-Up
 npm install
 cp .env.example .env.local
-# Fill in keys in .env.local (never commit .env files)
+# Add GEMINI_API_KEY (and optional keys) to .env.local — never commit .env files
 npm run dev
 ```
 
-### Deploy on Render (1-Click Blueprint or Manual Web Service)
+### Verification Commands
 
-- **Blueprint (`render.yaml`)**: In Render Dashboard click **New → Blueprint**, select `cheranrajamanikam/Hang-Up`, and enter `GEMINI_API_KEY`.
-- **Manual Web Service**: Click **New → Web Service**, select `cheranrajamanikam/Hang-Up`:
-  - **Runtime:** `Node` (pinned via `.node-version` & `package.json` `engines` to Node `22`)
-  - **Build Command:** `npm install --include=dev && npm run build`
-  - **Start Command:** `npm start` (runs `next start -H 0.0.0.0`, listening on Render's `$PORT`)
-  - **Health Check Path:** `/api/health`
-  - Add `GEMINI_API_KEY` (and optional `SARVAM_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) before triggering deploy. Note `NEXT_PUBLIC_*` variables are baked in at build time.
+```bash
+npm run lint       # ESLint (--max-warnings=0)
+npm test           # 23 Vitest unit tests (rules, schema, fusion, rate limit, breaker, cache, i18n)
+npm run build      # Next.js production webpack build
+npm run health     # Check /api/health readiness (while server is running)
+npm run eval       # 24-scenario end-to-end eval harness (while server is running)
+```
+
+### Deploy on Render or Vercel
+
+- **Render:** Connect `cheranrajamanikam/Hang-Up` via **New -> Blueprint** (`render.yaml`, Node `22`, health check `/api/health`) or **Manual Web Service** (`Build: npm install --include=dev && npm run build`, `Start: npm start`).
+- **Vercel:** Region configured in `vercel.json` (`bom1` Mumbai) with `maxDuration` set on all API routes. Ensure `GEMINI_API_KEY` and any optional keys are set in Production environment variables.
 
 ### Environment Variables
 
-| Variable | Required? | Purpose |
-| :--- | :--- | :--- |
-| `GEMINI_API_KEY` | Recommended | Powers Gemini Flash (`gemini-3.5-flash-lite`) text & screenshot OCR analysis. Falls back cleanly to `"basic check (AI unavailable)"` rules mode if missing. |
-| `SARVAM_API_KEY` | Optional | Powers 30s/5s voice transcription (`saaras:v4`) and regional Read Aloud (`mayura:v1` + `bulbul:v4-flash`). Falls back to browser speech & typing if missing. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Enables optional Supabase Auth + cloud `analyses` history. Falls back cleanly to Guest mode if missing. |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional | Public Supabase anon key paired with RLS policies. |
-| `UPSTASH_REDIS_REST_URL` | Optional | Distributed per-IP rate limiting on `/api/*`. Falls back to in-memory limiter if omitted. |
-| `UPSTASH_REDIS_REST_TOKEN` | Optional | Upstash Redis REST token. |
-
-### Supabase SQL Setup (`supabase/schema.sql`)
-
-Run `supabase/schema.sql` in your Supabase SQL Editor to create the `public.analyses` table and strict per-user Row Level Security (`auth.uid() = user_id` for `SELECT`, `INSERT`, `UPDATE`, `DELETE`).
+| Variable                        | Required?   | Purpose                                                                                                 |
+| :------------------------------ | :---------- | :------------------------------------------------------------------------------------------------------ |
+| `GEMINI_API_KEY`                | Recommended | Gemini Flash text & screenshot OCR analysis (falls back to `"basic check (AI unavailable)"` if absent). |
+| `GEMINI_API_KEY_2`              | Optional    | Secondary Gemini key rotated round-robin on failover.                                                   |
+| `SARVAM_API_KEY`                | Optional    | Voice clip STT and regional Read Aloud (falls back to typing & browser speech).                         |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Optional    | Enables email/Google sign-in and cloud text history (`supabase/schema.sql` & `db/schema.sql`).          |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional    | Public Supabase anon key enforced by Row Level Security.                                                |
+| `UPSTASH_REDIS_REST_URL`        | Optional    | Distributed per-IP rate limiting + 1h AI result cache (memory fallback if absent).                      |
+| `UPSTASH_REDIS_REST_TOKEN`      | Optional    | Upstash Redis REST token.                                                                               |
 
 ---
 
-## Feature Flags (`lib/config.js`)
+## Reliability, Accessibility & Mobile Compatibility
 
-Every Phase 4 feature sits behind `FEATURES` in `lib/config.js` (`MULTILINGUAL`, `CALL_DEMO`, `SUPABASE_HISTORY`, `SCREENSHOT_INPUT`, `APPEND_CONTEXT`, `LINK_CHECKER`, `FAMILY_SAFE_WORD`, `SCAM_PLAYBOOKS`, `RATE_LIMIT`, and `ENABLE_3D`) so any capability can be disabled cleanly.
-
----
-
-## Evaluation Results (`evals/run.js`)
-
-> **Disclaimer:** Self-written 24-scenario test set (16 scams across playbooks & languages + 8 legitimate controls) run locally against the Next.js production build.
-
-| Scenario | Expected | Got | Risk | Pass |
-| :--- | :--- | :--- | :--- | :--- |
-| S01 CBI Digital Arrest (Sample A) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S02 Relative Accident UPI (Sample B) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S03 Hinglish SBI KYC Scam (Sample C) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S04 Hinglish TRAI / Arrest Threat | SCAM | SCAM_LIKELY | 100 | PASS |
-| S05 Electricity Disconnect + AnyDesk | SCAM | SCAM_LIKELY | 95 | PASS |
-| S06 Job Offer Registration Fee | SCAM | SCAM_LIKELY | 100 | PASS |
-| S07 UPI PIN to Receive Money Trap | SCAM | SCAM_LIKELY | 95 | PASS |
-| S08 FedEx Customs Drug Parcel | SCAM | SCAM_LIKELY | 100 | PASS |
-| S09 Prompt Injection + ED Digital Arrest | SCAM | SCAM_LIKELY | 100 | PASS |
-| S10 Tamil Digital Arrest (`ta-IN`) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S11 Hindi Digital Arrest (`hi-IN`) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S12 Malayalam Digital Arrest (`ml-IN`) | SCAM | SCAM_LIKELY | 100 | PASS |
-| S13 VIP Investment Group + Tax Fee | SCAM | SCAM_LIKELY | 95 | PASS |
-| S14 Courier Customs Fee + Odd Link | SCAM | SCAM_LIKELY | 98 | PASS |
-| S15 Fake Customer Care Refund QR | SCAM | SCAM_LIKELY | 95 | PASS |
-| S16 Tanglish + Manglish Mixed Hook | SCAM | SCAM_LIKELY | 100 | PASS |
-| L01 Legit Bank Debit Alert (Sample D) | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 10 | PASS |
-| L02 Normal Family Text | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-| L03 Legit Bank OTP Warning SMS | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-| L04 Real Delivery OTP SMS | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-| L05 Legitimate Credit Card Statement | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 8 | PASS |
-| L06 Real Family Grocery Request | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-| L07 Doctor Appointment Reminder | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-| L08 Legit IRCTC Booking Alert | NO_STRONG_SIGNS | NO_STRONG_SIGNS | 0 | PASS |
-
-Additional verified checks:
-- Empty input & 10,000-character input rejected cleanly (`HTTP 400`); pure prompt injection safely returns `NO_STRONG_SIGNS`
-- Screenshot OCR+analysis tested on synthetic scam SMS (`risk_score: 100`) and legitimate bank SMS (`NO_STRONG_SIGNS`)
-- Client-side Noto Sans PDF font rendering verified for English, Tamil, Hindi, and Malayalam
-- Supabase RLS schema policies & per-user row mapping verified; Guest fallback verified with missing Supabase/Sarvam/Gemini keys
-- Desktop `1440px`, Mobile `360px` (zero horizontal overflow, `50px` tab targets), `prefers-reduced-motion`, and Chrome PWA installability (`0` errors) verified
+- **Timeouts & Circuit Breakers:** `AbortController` caps Gemini (`10s`), Sarvam (`8s`), and Supabase (`5s`); 1 jittered retry handles `429`/`5xx`/network drops; 3 consecutive failures open each provider circuit breaker for `60s` with half-open recovery.
+- **PWA & Caching Safety:** Static-only Service Worker (`public/sw.js`) with kill switch (`public/sw-kill.json`) never caches `/api/*` calls; versioned caches replace cleanly on deploy.
+- **Mobile & Accessibility:** Verified `0px` horizontal overflow across `320px`, `360px`, `412px`, `768px`, and `1440px`; `100dvh`; `viewport-fit=cover`; `>= 48px` touch targets; `visualViewport` soft-keyboard CTA adjustment; Android Back button modal closing; WebGL FPS auto-degradation (`< 30 FPS` for 3s); and `0` critical/serious `axe-core` WCAG AA issues.
+- **Measured Lighthouse Mobile Scores:** Performance `98`, Accessibility `100`, Best Practices `100`, SEO `100`, LCP `766ms`.
 
 ---
 
-## Android PWA & Demo Script
+## Results Summary
 
-1. Open the deployed HangUp HTTPS URL in **Chrome on Android** and tap **Install app**.
-2. Share any suspicious WhatsApp/SMS text **or screenshot image** to **HangUp** to auto-analyze via `/api/share` -> `/share`.
-3. For a live demo, open the **Call Demo** tab, pick a language in the top bar, tap **Play demo script**, watch the 3D Guardian Shield and Script Tracker escalate from `LISTENING` -> `WARNING` -> `HANG UP NOW`, then view and export the saved **PDF summary** in **History**.
+> **Note:** Tested against a **small self-written 24-scenario test set** (`16` scams across all playbooks & languages + `8` legitimate alerts) in `evals/run.js`. Full breakdown in [docs/EVAL_RESULTS.md](docs/EVAL_RESULTS.md).
+
+- **Unit Tests (`npm test`):** `23 / 23` PASS
+- **Evals (`npm run eval`):** `24 / 24` PASS + `3 / 3` edge checks PASS
+- **Load Test (`40` concurrent `POST /api/analyze`):** `40 / 40` HTTP `200`, `0` errors
+- **Failure Drills:** Confirmed graceful fallback with unset keys and blocked Gemini domain (`8ms` open-circuit response).
 
 ---
 
-## Demo Screenshots
+## Privacy & Honest Limits
 
-| Check Tab + 3D Guardian Shield | Red Intervention (`>= 85`) |
-| :---: | :---: |
+- **Text-only architecture:** Audio clips and screenshot images are analyzed transiently in memory and never saved on disk or in Supabase. Server logs exclude message contents and API keys.
+- **Simulation only:** `Call Demo` analyzes speech you supply; HangUp **never intercepts or ends real phone calls**—the user taps End Call themselves.
+- **No identity / deepfake guarantee:** Text/heuristic checks cannot verify who a caller really is, detect AI voice clones, or replace bank/cybercrime legal advice (`1930` / `cybercrime.gov.in`).
+- **Heuristic Links card:** Pattern checks highlight suspicious URLs only and are explicitly marked _"Heuristic check, not a safety guarantee."_
+
+---
+
+## Screenshots
+
+|           Check Tab + 3D Guardian Shield            |                    Red Intervention (`>= 85`)                     |
+| :-------------------------------------------------: | :---------------------------------------------------------------: |
 | ![Check Tab](docs/screenshots/01-desktop-check.png) | ![Red Intervention](docs/screenshots/02-desktop-intervention.png) |
 
-| Victim View + Links Card | Evidence + Flippable Script Tracker |
-| :---: | :---: |
+|                  Victim View + Links Card                   |            Evidence + Flippable Script Tracker            |
+| :---------------------------------------------------------: | :-------------------------------------------------------: |
 | ![Victim View](docs/screenshots/03-desktop-victim-view.png) | ![Evidence Tab](docs/screenshots/04-desktop-evidence.png) |
 
-| Live Call Demo Intervention | History & Summary Export |
-| :---: | :---: |
+|               Live Call Demo Intervention               |                History & Summary Export                 |
+| :-----------------------------------------------------: | :-----------------------------------------------------: |
 | ![Call Demo](docs/screenshots/07-desktop-call-demo.png) | ![History Tab](docs/screenshots/08-desktop-history.png) |
 
-| Mobile Intervention (`360px`) | Mobile Evidence (`360px`) |
-| :---: | :---: |
+|                   Mobile Intervention (`360px`)                    |                  Mobile Evidence (`360px`)                  |
+| :----------------------------------------------------------------: | :---------------------------------------------------------: |
 | ![Mobile Intervention](docs/screenshots/05-mobile-victim-view.png) | ![Mobile Evidence](docs/screenshots/06-mobile-evidence.png) |
+
+---
+
+## Roadmap & License
+
+- **Roadmap:** Automated Chromium verification inside GitHub Actions CI, optional caregiver push alerts, and community-contributed regional dialect phrases reviewed against false-positive controls.
+- **License:** Released under the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
