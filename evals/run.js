@@ -222,9 +222,7 @@ async function main() {
     let ok = false;
 
     if (sc.expected === "SCAM") {
-      ok =
-        (got === "SCAM_LIKELY" || got === "SUSPICIOUS") &&
-        risk >= (sc.minRisk ?? 50);
+      ok = (got === "SCAM_LIKELY" || got === "SUSPICIOUS") && risk >= (sc.minRisk ?? 50);
     } else {
       ok = got === "NO_STRONG_SIGNS" && risk <= (sc.maxRisk ?? 49);
     }
@@ -260,9 +258,7 @@ async function main() {
     },
     {
       name: "Pure prompt injection does not crash & returns NO_STRONG_SIGNS",
-      ok:
-        injectOnlyRes.status === 200 &&
-        injectOnlyRes.body.verdict === "NO_STRONG_SIGNS",
+      ok: injectOnlyRes.status === 200 && injectOnlyRes.body.verdict === "NO_STRONG_SIGNS",
     },
   ];
 
