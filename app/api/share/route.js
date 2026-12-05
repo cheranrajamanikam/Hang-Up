@@ -1,7 +1,10 @@
+/**
+ * POST/GET /api/share — Android Web Share Target v2 handler passing shared text or transient screenshot blobs to /share.
+ */
 import { NextResponse } from "next/server";
 import { MAX_AUDIO_BYTES, MAX_INPUT_CHARS } from "@/lib/config";
 
-export const maxDuration = 20;
+export const maxDuration = 30;
 
 function getPublicOrigin(request) {
   try {

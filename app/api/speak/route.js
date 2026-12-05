@@ -1,100 +1,17 @@
+/**
+ * POST /api/speak — Regional voice Read Aloud via Sarvam AI (8s timeout + circuit breaker)
+ * with seamless fallback to browser speechSynthesis (and direct browser path for en-CA).
+ * Never logs user messages or API keys.
+ */
+
 import { NextResponse } from "next/server";
-import {
-  ANALYSIS_TIMEOUT_MS,
-  RATE_LIMITS,
-  SARVAM_API_BASE,
-  SARVAM_TRANSLATE_MODEL,
-  SARVAM_TTS_FALLBACK_MODEL,
-  SARVAM_TTS_MODEL,
-  SUPPORTED_LANGUAGES,
-} from "@/lib/config";
+import { RATE_LIMITS, SUPPORTED_LANGUAGES } from "@/lib/config";
+import { callSarvamTranslate, callSarvamTts } from "@/lib/providers";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 export const maxDuration = 30;
 
 const ALLOWED_CODES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
-
-async function translateInstruction(text, targetCode, apiKey) {
-  const response = await fetch(`${SARVAM_API_BASE}/translate`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-subscription-key": apiKey,
-    },
-    body: JSON.stringify({
-      input: text.slice(0, 1000),
-      source_language_code: "en-IN",
-      target_language_code: targetCode,
-      model: SARVAM_TRANSLATE_MODEL,
-      mode: "modern-colloquial",
-    }),
-    signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(`Translate HTTP ${response.status}: ${errText.slice(0, 120)}`);
-  }
-
-  const data = await response.json();
-  if (!data?.translated_text) {
-    throw new Error("Missing translated_text from Sarvam Translate");
-  }
-  return data.translated_text;
-}
-
-async function synthesizeSpeech(text, languageCode, apiKey) {
-  // Primary: bulbul:v4-flash (REST spec uses `text`, `language_code`, `model`)
-  const primaryRes = await fetch(`${SARVAM_API_BASE}/text-to-speech`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-subscription-key": apiKey,
-    },
-    body: JSON.stringify({
-      text: text.slice(0, 2000),
-      language_code: languageCode,
-      model: SARVAM_TTS_MODEL,
-      speech_sample_rate: 22050,
-    }),
-    signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
-  });
-
-  if (primaryRes.ok) {
-    const data = await primaryRes.json();
-    if (Array.isArray(data?.audios) && data.audios[0]) {
-      return data.audios[0];
-    }
-  }
-
-  // Fallback: bulbul:v3 with standard speaker
-  const fallbackRes = await fetch(`${SARVAM_API_BASE}/text-to-speech`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-subscription-key": apiKey,
-    },
-    body: JSON.stringify({
-      text: text.slice(0, 2000),
-      language_code: languageCode,
-      model: SARVAM_TTS_FALLBACK_MODEL,
-      speaker: "ritu",
-      speech_sample_rate: 22050,
-    }),
-    signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
-  });
-
-  if (!fallbackRes.ok) {
-    const errText = await fallbackRes.text().catch(() => "");
-    throw new Error(`TTS HTTP ${fallbackRes.status}: ${errText.slice(0, 120)}`);
-  }
-
-  const fallbackData = await fallbackRes.json();
-  if (!Array.isArray(fallbackData?.audios) || !fallbackData.audios[0]) {
-    throw new Error("Missing audio payload from Sarvam TTS");
-  }
-  return fallbackData.audios[0];
-}
 
 function alreadyMatchesScript(text, languageCode) {
   if (languageCode === "ta-IN") return /[\u0B80-\u0BFF]/.test(text);
@@ -104,6 +21,7 @@ function alreadyMatchesScript(text, languageCode) {
 }
 
 export async function POST(request) {
+  const startedAt = Date.now();
   try {
     const rate = await checkRateLimit(request, "speak", RATE_LIMITS.speak);
     if (!rate.allowed) {
@@ -111,6 +29,7 @@ export async function POST(request) {
         {
           available: false,
           fallbackBrowserSpeech: true,
+          retryAfterSeconds: rate.resetInSeconds,
           error: `Voice limit reached briefly. Please wait ${rate.resetInSeconds} seconds.`,
         },
         {
@@ -119,6 +38,7 @@ export async function POST(request) {
         }
       );
     }
+
     let body;
     try {
       body = await request.json();
@@ -146,8 +66,7 @@ export async function POST(request) {
       );
     }
 
-    const apiKey = process.env.SARVAM_API_KEY?.trim();
-    if (!apiKey) {
+    if (!process.env.SARVAM_API_KEY?.trim()) {
       return NextResponse.json(
         {
           available: false,
@@ -161,10 +80,10 @@ export async function POST(request) {
 
     let spokenText = rawText;
     if (languageCode !== "en-IN" && !alreadyMatchesScript(rawText, languageCode)) {
-      spokenText = await translateInstruction(rawText, languageCode, apiKey);
+      spokenText = await callSarvamTranslate({ text: rawText, targetCode: languageCode });
     }
 
-    const audioBase64 = await synthesizeSpeech(spokenText, languageCode, apiKey);
+    const audioBase64 = await callSarvamTts({ text: spokenText, languageCode });
 
     return NextResponse.json(
       {
@@ -180,12 +99,14 @@ export async function POST(request) {
       }
     );
   } catch (err) {
-    console.error("Speak route error:", err?.message || err);
+    console.warn(
+      `[hangup][api/speak] fallback=browser code=${err?.status || err?.name || "Error"} ms=${Date.now() - startedAt}`
+    );
     return NextResponse.json(
       {
         available: false,
         fallbackBrowserSpeech: true,
-        error: "Regional voice unavailable; using browser English voice.",
+        error: "Regional voice unavailable; using browser voice.",
       },
       { status: 200 }
     );

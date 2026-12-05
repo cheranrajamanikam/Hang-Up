@@ -1,3 +1,8 @@
+/**
+ * POST /api/analyze — Rate-limited text scam analysis endpoint.
+ * Never logs user messages or API keys.
+ */
+
 import { NextResponse } from "next/server";
 import { analyzeMessage } from "@/lib/analyze";
 import { MAX_INPUT_CHARS, RATE_LIMITS } from "@/lib/config";
@@ -6,12 +11,14 @@ import { checkRateLimit } from "@/lib/rateLimit";
 export const maxDuration = 30;
 
 export async function POST(request) {
+  const startedAt = Date.now();
   try {
     const rate = await checkRateLimit(request, "analyze", RATE_LIMITS.analyze);
     if (!rate.allowed) {
       return NextResponse.json(
         {
           error: `Too many checks right now. Please wait ${rate.resetInSeconds} seconds and try again.`,
+          retryAfterSeconds: rate.resetInSeconds,
         },
         {
           status: 429,
@@ -19,14 +26,12 @@ export async function POST(request) {
         }
       );
     }
+
     let body;
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json(
-        { error: "Invalid JSON request body." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
     }
 
     const rawText = body?.text;
@@ -49,14 +54,18 @@ export async function POST(request) {
 
     const language = typeof body?.language === "string" ? body.language : "en-IN";
     const result = await analyzeMessage(trimmed, language);
+
     return NextResponse.json(result, {
       status: 200,
       headers: {
         "Cache-Control": "no-store",
+        "X-HangUp-Latency-Ms": String(Date.now() - startedAt),
       },
     });
   } catch (err) {
-    console.error("Analyze route error:", err?.message || err);
+    console.error(
+      `[hangup][api/analyze] error=${err?.name || "Error"} ms=${Date.now() - startedAt}`
+    );
     return NextResponse.json(
       { error: "Could not complete check right now. Please tap Retry." },
       { status: 500 }

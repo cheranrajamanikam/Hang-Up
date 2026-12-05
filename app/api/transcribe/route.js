@@ -1,21 +1,23 @@
+/**
+ * POST /api/transcribe — Speech-to-text transcription via Sarvam AI (8s timeout + circuit breaker).
+ * Audio is forwarded transiently in memory and never logged or stored.
+ */
+
 import { NextResponse } from "next/server";
-import {
-  ANALYSIS_TIMEOUT_MS,
-  MAX_AUDIO_BYTES,
-  RATE_LIMITS,
-  SARVAM_API_BASE,
-  SARVAM_STT_MODEL,
-} from "@/lib/config";
+import { MAX_AUDIO_BYTES, RATE_LIMITS } from "@/lib/config";
+import { callSarvamStt } from "@/lib/providers";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 export const maxDuration = 30;
 
 export async function POST(request) {
+  const startedAt = Date.now();
   const rate = await checkRateLimit(request, "transcribe", RATE_LIMITS.transcribe);
   if (!rate.allowed) {
     return NextResponse.json(
       {
         available: false,
+        retryAfterSeconds: rate.resetInSeconds,
         error: `Too many voice requests. Please wait ${rate.resetInSeconds} seconds or type/paste.`,
       },
       {
@@ -24,8 +26,8 @@ export async function POST(request) {
       }
     );
   }
-  const apiKey = process.env.SARVAM_API_KEY?.trim();
-  if (!apiKey) {
+
+  if (!process.env.SARVAM_API_KEY?.trim()) {
     return NextResponse.json(
       {
         available: false,
@@ -39,7 +41,11 @@ export async function POST(request) {
     const formData = await request.formData();
     const audioFile = formData.get("file");
 
-    if (!audioFile || typeof audioFile === "string" || typeof audioFile.arrayBuffer !== "function") {
+    if (
+      !audioFile ||
+      typeof audioFile === "string" ||
+      typeof audioFile.arrayBuffer !== "function"
+    ) {
       return NextResponse.json(
         {
           available: false,
@@ -69,35 +75,7 @@ export async function POST(request) {
       );
     }
 
-    // Forward audio clip directly in memory (never written to disk)
-    const upstreamForm = new FormData();
-    upstreamForm.append("file", audioFile, audioFile.name || "clip.wav");
-    upstreamForm.append("model", SARVAM_STT_MODEL);
-    upstreamForm.append("mode", "transcribe");
-    upstreamForm.append("language_code", "unknown");
-
-    const response = await fetch(`${SARVAM_API_BASE}/speech-to-text`, {
-      method: "POST",
-      headers: {
-        "api-subscription-key": apiKey,
-      },
-      body: upstreamForm,
-      signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS + 5000),
-    });
-
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error("Sarvam STT HTTP error:", response.status, detail.slice(0, 200));
-      return NextResponse.json(
-        {
-          available: false,
-          error: "Voice not available, please type or paste.",
-        },
-        { status: 200 }
-      );
-    }
-
-    const data = await response.json();
+    const data = await callSarvamStt({ audioFile });
     const transcript = typeof data?.transcript === "string" ? data.transcript.trim() : "";
 
     if (!transcript) {
@@ -122,7 +100,9 @@ export async function POST(request) {
       }
     );
   } catch (err) {
-    console.error("Transcribe route error:", err?.message || err);
+    console.warn(
+      `[hangup][api/transcribe] code=${err?.status || err?.name || "Error"} ms=${Date.now() - startedAt}`
+    );
     return NextResponse.json(
       {
         available: false,
