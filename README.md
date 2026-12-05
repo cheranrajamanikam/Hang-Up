@@ -87,13 +87,23 @@ HangUp tracks five live hook stages inside a 3D flippable pipeline:
 ## How to Run Locally & Environment Variables
 
 ```bash
-git clone <your-repo-url>
-cd Hangup
+git clone https://github.com/cheranrajamanikam/Hang-Up.git
+cd Hang-Up
 npm install
 cp .env.example .env.local
 # Fill in keys in .env.local (never commit .env files)
 npm run dev
 ```
+
+### Deploy on Render (1-Click Blueprint or Manual Web Service)
+
+- **Blueprint (`render.yaml`)**: In Render Dashboard click **New → Blueprint**, select `cheranrajamanikam/Hang-Up`, and enter `GEMINI_API_KEY`.
+- **Manual Web Service**: Click **New → Web Service**, select `cheranrajamanikam/Hang-Up`:
+  - **Runtime:** `Node` (pinned via `.node-version` & `package.json` `engines` to Node `22`)
+  - **Build Command:** `npm install --include=dev && npm run build`
+  - **Start Command:** `npm start` (runs `next start -H 0.0.0.0`, listening on Render's `$PORT`)
+  - **Health Check Path:** `/api/health`
+  - Add `GEMINI_API_KEY` (and optional `SARVAM_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) before triggering deploy. Note `NEXT_PUBLIC_*` variables are baked in at build time.
 
 ### Environment Variables
 

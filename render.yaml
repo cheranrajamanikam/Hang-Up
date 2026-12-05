@@ -1,0 +1,22 @@
+# Render Blueprint for HangUp (Next.js App Router Web Service)
+# Deploy via Dashboard -> New -> Blueprint, or create a Web Service manually with:
+#   Runtime: Node | Build Command: npm install --include=dev && npm run build | Start Command: npm start
+# Optional Dashboard Environment Variables (never commit secrets):
+#   SARVAM_API_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+#   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN
+
+services:
+  - type: web
+    name: hangup
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false

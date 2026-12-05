@@ -6,22 +6,23 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 0.0.0.0",
     "lint": "next lint",
     "eval": "node evals/run.js"
+  },
+  "engines": {
+    "node": ">=22.0.0 <25.0.0"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",
     "@supabase/supabase-js": "^2.120.0",
+    "@tailwindcss/postcss": "^4.1.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.511.0",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
     "three": "^0.187.0"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "^4.1.0",
-    "tailwindcss": "^4.1.0"
   }
 }

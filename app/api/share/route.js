@@ -3,11 +3,31 @@ import { MAX_AUDIO_BYTES, MAX_INPUT_CHARS } from "@/lib/config";
 
 export const maxDuration = 20;
 
+function getPublicOrigin(request) {
+  try {
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host")?.split(",")[0]?.trim();
+    const proto =
+      request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+      (host && !host.startsWith("localhost") && !host.startsWith("127.0.0.1")
+        ? "https"
+        : "http");
+
+    if (host && !host.startsWith("0.0.0.0")) {
+      return `${proto}://${host}`;
+    }
+  } catch {
+    // Fall back to request URL origin
+  }
+  return new URL(request.url).origin;
+}
+
 /**
  * Web Share Target v2 endpoint supporting both shared text/URLs and shared screenshot images.
  * Never persists shared images on the server; passes them transiently to /share via sessionStorage bridge.
  */
 export async function POST(request) {
+  const origin = getPublicOrigin(request);
   try {
     const formData = await request.formData();
     const title = String(formData.get("title") || "").trim();
@@ -22,7 +42,7 @@ export async function POST(request) {
       imageFile.size > 0
     ) {
       if (imageFile.size > MAX_AUDIO_BYTES) {
-        return NextResponse.redirect(new URL("/share?imageTooLarge=1", request.url), 303);
+        return NextResponse.redirect(new URL("/share?imageTooLarge=1", origin), 303);
       }
 
       const bytes = Buffer.from(await imageFile.arrayBuffer());
@@ -59,14 +79,15 @@ export async function POST(request) {
 
     const query = params.toString();
     const target = query ? `/share?${query}` : "/share";
-    return NextResponse.redirect(new URL(target, request.url), 303);
+    return NextResponse.redirect(new URL(target, origin), 303);
   } catch {
-    return NextResponse.redirect(new URL("/share", request.url), 303);
+    return NextResponse.redirect(new URL("/share", origin), 303);
   }
 }
 
 export async function GET(request) {
+  const origin = getPublicOrigin(request);
   const incomingUrl = new URL(request.url);
   const query = incomingUrl.searchParams.toString();
-  return NextResponse.redirect(new URL(query ? `/share?${query}` : "/share", request.url), 303);
+  return NextResponse.redirect(new URL(query ? `/share?${query}` : "/share", origin), 303);
 }
