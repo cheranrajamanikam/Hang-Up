@@ -1,37 +1,115 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MAX_INPUT_CHARS } from "@/lib/config";
+import { FEATURES, MAX_INPUT_CHARS } from "@/lib/config";
+import { compressScreenshot } from "@/lib/image";
+import {
+  getGuestHistory,
+  getStoredLanguage,
+  saveGuestHistory,
+  saveStoredLanguage,
+} from "@/lib/storage";
+import {
+  deleteAllUserAnalyses,
+  deleteUserAnalysis,
+  fetchUserAnalyses,
+  getSupabaseClient,
+  insertUserAnalysis,
+  updateUserAnalysis,
+} from "@/lib/supabase";
+import AuthModal from "./AuthModal";
+import CallDemoTab from "./CallDemoTab";
 import CheckTab from "./CheckTab";
 import EvidenceTab from "./EvidenceTab";
+import GuardianShield3D from "./GuardianShield3D";
 import HistoryTab from "./HistoryTab";
 import RespondTab from "./RespondTab";
+import SettingsModal from "./SettingsModal";
 import TopNav from "./TopNav";
 import VictimView from "./VictimView";
 
 export default function HangUpApp({
   initialSharedText = "",
+  initialSharedImageFlag = false,
   initialEmptyShareNotice = false,
+  initialShareError = "",
   autoRunOnMount = false,
 }) {
   const [activeTab, setActiveTab] = useState("check");
   const [checkViewMode, setCheckViewMode] = useState("input"); // "input" | "victim"
+  const [language, setLanguage] = useState("en-IN");
   const [text, setText] = useState(initialSharedText.slice(0, MAX_INPUT_CHARS));
   const [analyzedText, setAnalyzedText] = useState("");
   const [result, setResult] = useState(null);
+  const [activeCaseId, setActiveCaseId] = useState(null);
   const [history, setHistory] = useState([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [error, setError] = useState("");
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [error, setError] = useState(initialShareError);
   const [shareNotice, setShareNotice] = useState(
     initialEmptyShareNotice
       ? "Nothing was passed from the Share sheet. Paste or type the message below to check it."
       : ""
   );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [user, setUser] = useState(null);
 
   // PWA install state
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [iosHint, setIosHint] = useState(false);
   const autoRunTriggered = useRef(false);
+
+  useEffect(() => {
+    setLanguage(getStoredLanguage());
+    setHistory(getGuestHistory());
+  }, []);
+
+  useEffect(() => {
+    if (!FEATURES.SUPABASE_HISTORY) return undefined;
+    const supabase = getSupabaseClient();
+    if (!supabase) return undefined;
+
+    let active = true;
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (!active) return;
+        const currentUser = data?.user || null;
+        setUser(currentUser);
+        if (currentUser) {
+          fetchUserAnalyses(currentUser.id)
+            .then((rows) => {
+              if (active) setHistory(rows);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session?.user || null;
+      setUser(nextUser);
+      if (nextUser) {
+        fetchUserAnalyses(nextUser.id)
+          .then((rows) => setHistory(rows))
+          .catch(() => {});
+      } else {
+        setHistory(getGuestHistory());
+      }
+    });
+
+    return () => {
+      active = false;
+      sub?.subscription?.unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      saveGuestHistory(history);
+    }
+  }, [history, user]);
 
   useEffect(() => {
     function handleBeforeInstallPrompt(event) {
@@ -45,7 +123,6 @@ export default function HangUpApp({
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
 
-    // Detect iOS Safari when not already installed as standalone
     try {
       const ua = navigator.userAgent || "";
       const isIOS = /iPad|iPhone|iPod/.test(ua);
@@ -56,7 +133,7 @@ export default function HangUpApp({
         setIosHint(true);
       }
     } catch {
-      // Ignore userAgent checks if blocked
+      // Ignore userAgent checks
     }
 
     return () => {
@@ -65,63 +142,230 @@ export default function HangUpApp({
     };
   }, []);
 
-  const runAnalysis = useCallback(async (inputValue) => {
-    const trimmed = typeof inputValue === "string" ? inputValue.trim() : "";
-    if (!trimmed) {
-      setError("Please paste or type what the caller or sender said before checking.");
-      return;
+  // Desktop-only subtle parallax for background light beams
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    ) {
+      return undefined;
     }
 
-    setError("");
-    setShareNotice("");
-    setIsAnalyzing(true);
-
-    try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed.slice(0, MAX_INPUT_CHARS) }),
+    let rafId = null;
+    function onPointerMove(e) {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        const px = ((e.clientX / window.innerWidth) - 0.5) * 26;
+        const py = ((e.clientY / window.innerHeight) - 0.5) * 26;
+        document.documentElement.style.setProperty("--px", `${px.toFixed(1)}px`);
+        document.documentElement.style.setProperty("--py", `${py.toFixed(1)}px`);
+        rafId = null;
       });
+    }
 
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || "Could not complete check. Please tap Retry.");
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  const recordHistoryEntry = useCallback(
+    async (entryText, entryResult, entryType = "message") => {
+      const now = new Date();
+      const localEntry = {
+        id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: entryType,
+        title: entryResult?.scam_type || "Scam check",
+        language: entryResult?.language || language,
+        text: entryText,
+        result: entryResult,
+        createdAt: now.toISOString(),
+        timestamp: now.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      };
+      setActiveCaseId(localEntry.id);
+      setHistory((prev) => [localEntry, ...prev.slice(0, 39)]);
+
+      if (user) {
+        try {
+          const savedRow = await insertUserAnalysis(user.id, localEntry);
+          if (savedRow) {
+            setActiveCaseId(savedRow.id);
+            setHistory((prev) =>
+              prev.map((item) => (item.id === localEntry.id ? savedRow : item))
+            );
+            return savedRow;
+          }
+        } catch {
+          // Keep local in-memory entry if remote sync fails
+        }
+      }
+      return localEntry;
+    },
+    [language, user]
+  );
+
+  const runAnalysis = useCallback(
+    async (inputValue, { appendMode = false, entryType = "message" } = {}) => {
+      const trimmed = typeof inputValue === "string" ? inputValue.trim() : "";
+      if (!trimmed) {
+        setError("Please paste or type what the caller or sender said before checking.");
         return;
       }
 
-      const now = new Date();
-      const timeLabel = now.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      setError("");
+      setShareNotice("");
+      if (appendMode) setIsUpdating(true);
+      else setIsAnalyzing(true);
 
-      setAnalyzedText(trimmed);
-      setResult(data);
-      setCheckViewMode("victim");
-      setActiveTab("check");
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: trimmed.slice(0, MAX_INPUT_CHARS),
+            language,
+          }),
+        });
 
-      setHistory((prev) => [
-        {
-          id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
-          text: trimmed,
-          result: data,
-          timestamp: timeLabel,
-        },
-        ...prev.slice(0, 24),
-      ]);
-    } catch {
-      setError("Network error while checking. Please check your connection and tap Retry.");
-    } finally {
-      setIsAnalyzing(false);
-    }
-  }, []);
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data?.error || "Could not complete check. Please tap Retry.");
+          return;
+        }
+
+        setAnalyzedText(trimmed);
+        setText(trimmed);
+        setResult(data);
+        setCheckViewMode("victim");
+        if (!appendMode) {
+          setActiveTab("check");
+        }
+
+        if (appendMode && activeCaseId) {
+          const updatedTitle = data.scam_type || "Scam check";
+          let updatedTarget = null;
+          setHistory((prev) =>
+            prev.map((item) => {
+              if (item.id !== activeCaseId) return item;
+              updatedTarget = {
+                ...item,
+                text: trimmed,
+                title: updatedTitle,
+                result: data,
+              };
+              return updatedTarget;
+            })
+          );
+          if (user && updatedTarget?.remoteId) {
+            updateUserAnalysis(user.id, updatedTarget.remoteId, updatedTarget).catch(
+              () => {}
+            );
+          }
+        } else {
+          recordHistoryEntry(trimmed, data, entryType);
+        }
+      } catch {
+        setError("Network error while checking. Please check your connection and tap Retry.");
+      } finally {
+        setIsAnalyzing(false);
+        setIsUpdating(false);
+      }
+    },
+    [language, activeCaseId, recordHistoryEntry]
+  );
+
+  const runImageAnalysis = useCallback(
+    async ({ base64, mimeType }) => {
+      setError("");
+      setShareNotice("");
+      setIsAnalyzing(true);
+
+      try {
+        const res = await fetch("/api/analyze-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: base64,
+            mimeType,
+            language,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setError(
+            data?.error ||
+              "Could not read screenshot text. Please paste the message instead."
+          );
+          return;
+        }
+
+        const extracted = data.extracted_text || "";
+        setText(extracted);
+        setAnalyzedText(extracted);
+        setResult(data);
+        setCheckViewMode("victim");
+        setActiveTab("check");
+        recordHistoryEntry(extracted, data, "screenshot");
+      } catch {
+        setError("Network error reading screenshot. Please try pasting the text.");
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [language, recordHistoryEntry]
+  );
+
+  const handleAppendContext = useCallback(
+    async (nextLine) => {
+      const base = (analyzedText || text || "").trim();
+      const combined = base ? `${base}\n${nextLine}` : nextLine;
+      const capped = combined.slice(-MAX_INPUT_CHARS);
+      await runAnalysis(capped, { appendMode: true });
+    },
+    [analyzedText, text, runAnalysis]
+  );
 
   useEffect(() => {
-    if (autoRunOnMount && initialSharedText.trim() && !autoRunTriggered.current) {
+    if (autoRunTriggered.current) return;
+
+    if (initialSharedImageFlag) {
+      autoRunTriggered.current = true;
+      (async () => {
+        try {
+          const dataUrl = window.sessionStorage.getItem("hangup_shared_image");
+          window.sessionStorage.removeItem("hangup_shared_image");
+          if (!dataUrl) {
+            setError("Shared image could not be loaded. Please upload it below.");
+            return;
+          }
+          const res = await fetch(dataUrl);
+          const blob = await res.blob();
+          const compressed = await compressScreenshot(blob);
+          await runImageAnalysis(compressed);
+        } catch (err) {
+          setError(err?.message || "Could not process shared screenshot.");
+        }
+      })();
+      return;
+    }
+
+    if (autoRunOnMount && initialSharedText.trim()) {
       autoRunTriggered.current = true;
       runAnalysis(initialSharedText);
     }
-  }, [autoRunOnMount, initialSharedText, runAnalysis]);
+  }, [
+    autoRunOnMount,
+    initialSharedText,
+    initialSharedImageFlag,
+    runAnalysis,
+    runImageAnalysis,
+  ]);
 
   async function handleInstallClick() {
     if (!deferredPrompt) return;
@@ -135,10 +379,6 @@ export default function HangUpApp({
     }
   }
 
-  function handleSelectTab(tabId) {
-    setActiveTab(tabId);
-  }
-
   function handleNewCheck() {
     setActiveTab("check");
     setCheckViewMode("input");
@@ -146,6 +386,7 @@ export default function HangUpApp({
   }
 
   function handleSelectHistoryEntry(entry) {
+    setActiveCaseId(entry.id);
     setText(entry.text);
     setAnalyzedText(entry.text);
     setResult(entry.result);
@@ -158,11 +399,25 @@ export default function HangUpApp({
     <div className="min-h-screen flex flex-col">
       <TopNav
         activeTab={activeTab}
-        onSelectTab={handleSelectTab}
+        onSelectTab={setActiveTab}
         historyCount={history.length}
         canInstall={Boolean(deferredPrompt)}
         onInstallClick={handleInstallClick}
         onNewCheck={handleNewCheck}
+        onOpenSettings={() => setSettingsOpen(true)}
+        user={user}
+        onOpenAuth={() => setAuthOpen(true)}
+        onSignOut={async () => {
+          const client = getSupabaseClient();
+          await client?.auth.signOut().catch(() => {});
+          setUser(null);
+          setHistory(getGuestHistory());
+        }}
+        language={language}
+        onLanguageChange={(nextLang) => {
+          setLanguage(nextLang);
+          saveStoredLanguage(nextLang);
+        }}
       />
 
       <main className="flex-1 px-4 sm:px-6 pt-5 sm:pt-8">
@@ -175,17 +430,22 @@ export default function HangUpApp({
         {activeTab === "check" && checkViewMode === "victim" && result ? (
           <VictimView
             result={result}
+            language={language}
             onOpenEvidence={() => setActiveTab("evidence")}
             onNewCheck={handleNewCheck}
+            onAppendContext={handleAppendContext}
+            isUpdating={isUpdating}
           />
         ) : activeTab === "check" ? (
           <CheckTab
             text={text}
+            language={language}
             onTextChange={(val) => {
               setText(val);
               if (error) setError("");
             }}
-            onAnalyze={runAnalysis}
+            onAnalyze={(val) => runAnalysis(val)}
+            onAnalyzeImage={runImageAnalysis}
             isAnalyzing={isAnalyzing}
             error={error}
             onRetry={() => runAnalysis(text)}
@@ -193,31 +453,90 @@ export default function HangUpApp({
           />
         ) : null}
 
+        {activeTab === "call" && (
+          <CallDemoTab
+            language={language}
+            shieldPreview={(risk, liveRes) => (
+              <GuardianShield3D
+                riskScore={liveRes ? risk : null}
+                verdict={liveRes?.verdict}
+                pulseKey={
+                  liveRes
+                    ? `${liveRes.verdict}:${liveRes.stage_reached?.length || 0}`
+                    : 0
+                }
+                size="md"
+              />
+            )}
+            onSaveCallToHistory={(transcriptText, callResult) => {
+              setText(transcriptText);
+              setAnalyzedText(transcriptText);
+              setResult(callResult);
+              recordHistoryEntry(transcriptText, callResult, "call");
+            }}
+          />
+        )}
+
         {activeTab === "evidence" && (
           <EvidenceTab
             result={result}
+            language={language}
             inputText={analyzedText || text}
             onBackToVictim={() => {
               setCheckViewMode("victim");
               setActiveTab("check");
             }}
             onGoToCheck={handleNewCheck}
+            onAppendContext={handleAppendContext}
+            isUpdating={isUpdating}
           />
         )}
 
         {activeTab === "respond" && (
-          <RespondTab result={result} onGoToCheck={handleNewCheck} />
+          <RespondTab result={result} language={language} onGoToCheck={handleNewCheck} />
         )}
 
         {activeTab === "history" && (
           <HistoryTab
             history={history}
+            language={language}
+            user={user}
             onSelectEntry={handleSelectHistoryEntry}
-            onClearHistory={() => setHistory([])}
+            onOpenEvidenceEntry={(entry) => {
+              setActiveCaseId(entry.id);
+              setText(entry.text);
+              setAnalyzedText(entry.text);
+              setResult(entry.result);
+              setActiveTab("evidence");
+            }}
+            onDeleteEntry={async (entry) => {
+              setHistory((prev) => prev.filter((item) => item.id !== entry.id));
+              if (user && entry.remoteId) {
+                deleteUserAnalysis(user.id, entry.remoteId).catch(() => {});
+              }
+            }}
+            onClearHistory={async () => {
+              setHistory([]);
+              saveGuestHistory([]);
+              if (user) {
+                deleteAllUserAnalyses(user.id).catch(() => {});
+              }
+            }}
             onGoToCheck={handleNewCheck}
           />
         )}
       </main>
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      <AuthModal
+        isOpen={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthSuccess={(signedInUser) => setUser(signedInUser)}
+      />
     </div>
   );
 }

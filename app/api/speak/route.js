@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import {
   ANALYSIS_TIMEOUT_MS,
+  RATE_LIMITS,
   SARVAM_API_BASE,
   SARVAM_TRANSLATE_MODEL,
   SARVAM_TTS_FALLBACK_MODEL,
   SARVAM_TTS_MODEL,
   SUPPORTED_LANGUAGES,
 } from "@/lib/config";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 export const maxDuration = 30;
 
@@ -94,8 +96,29 @@ async function synthesizeSpeech(text, languageCode, apiKey) {
   return fallbackData.audios[0];
 }
 
+function alreadyMatchesScript(text, languageCode) {
+  if (languageCode === "ta-IN") return /[\u0B80-\u0BFF]/.test(text);
+  if (languageCode === "hi-IN") return /[\u0900-\u097F]/.test(text);
+  if (languageCode === "ml-IN") return /[\u0D00-\u0D7F]/.test(text);
+  return false;
+}
+
 export async function POST(request) {
   try {
+    const rate = await checkRateLimit(request, "speak", RATE_LIMITS.speak);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          available: false,
+          fallbackBrowserSpeech: true,
+          error: `Voice limit reached briefly. Please wait ${rate.resetInSeconds} seconds.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.resetInSeconds) },
+        }
+      );
+    }
     let body;
     try {
       body = await request.json();
@@ -110,6 +133,19 @@ export async function POST(request) {
       return NextResponse.json({ error: "No text provided to read aloud." }, { status: 400 });
     }
 
+    // English (Canada) uses browser speechSynthesis with lang="en-CA"
+    if (languageCode === "en-CA") {
+      return NextResponse.json(
+        {
+          available: false,
+          fallbackBrowserSpeech: true,
+          translatedText: rawText,
+          languageCode: "en-CA",
+        },
+        { status: 200 }
+      );
+    }
+
     const apiKey = process.env.SARVAM_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json(
@@ -117,14 +153,14 @@ export async function POST(request) {
           available: false,
           fallbackBrowserSpeech: true,
           translatedText: rawText,
-          languageCode: "en-IN",
+          languageCode,
         },
         { status: 200 }
       );
     }
 
     let spokenText = rawText;
-    if (languageCode !== "en-IN") {
+    if (languageCode !== "en-IN" && !alreadyMatchesScript(rawText, languageCode)) {
       spokenText = await translateInstruction(rawText, languageCode, apiKey);
     }
 

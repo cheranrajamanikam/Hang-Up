@@ -15,12 +15,16 @@ import {
   X,
 } from "lucide-react";
 import { PIPELINE_STAGES } from "@/lib/config";
+import { t } from "@/lib/i18n";
 import {
   getTacticSeverityStyle,
   getVerdictTheme,
   SEVERITY_COLORS,
 } from "@/lib/severity";
+import AppendContextCard from "./AppendContextCard";
 import GlassCard from "./GlassCard";
+import GuardianShield3D from "./GuardianShield3D";
+import LinksCard from "./LinksCard";
 
 const SEVERITY_ORDER = ["Critical", "High", "Medium", "Low"];
 
@@ -106,13 +110,21 @@ function buildSparklinePoints(stageReached, riskScore) {
 
 export default function EvidenceTab({
   result,
+  language = "en-IN",
   inputText,
   onBackToVictim,
   onGoToCheck,
+  onAppendContext,
+  isUpdating = false,
 }) {
   const [selectedTacticIdx, setSelectedTacticIdx] = useState(null);
   const [hoveredTacticIdx, setHoveredTacticIdx] = useState(null);
   const [replayStep, setReplayStep] = useState(-1);
+  const [flippedStages, setFlippedStages] = useState({});
+
+  function toggleStageFlip(stageId) {
+    setFlippedStages((prev) => ({ ...prev, [stageId]: !prev[stageId] }));
+  }
 
   useEffect(() => {
     if (replayStep < 0) return undefined;
@@ -227,16 +239,16 @@ export default function EvidenceTab({
               className="inline-flex items-center gap-1.5 rounded-full bg-[#141416] hover:bg-[#1E1E22] border border-white/[0.08] px-3.5 py-2 text-xs font-medium text-white cursor-pointer"
             >
               <ArrowLeft size={14} />
-              Victim View
+              {t(language, "backToVictim")}
             </button>
 
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.08] px-3 py-1.5 text-xs text-[#D4D6DC]">
               <Cpu size={13} />
-              <span>Analysis mode: {result.analysis_mode}</span>
+              <span>{t(language, "analysisMode")}: {result.analysis_mode}</span>
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-white pt-1">
-            Show how I decided
+            {t(language, "evidenceTitle")}
           </h1>
           <p className="text-sm text-[#9499A3]">
             Classification:{" "}
@@ -252,8 +264,9 @@ export default function EvidenceTab({
         </div>
       </div>
 
-      {/* KPI Row: horizontal snap-scroll carousel on mobile, 4-col grid on desktop */}
-      <div className="flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 md:pb-0 thin-scroll">
+      {/* KPI Row + 3D Guardian Shield Companion */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-9 flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 md:pb-0 thin-scroll">
         {/* (a) Risk Score + Sparkline */}
         <GlassCard
           tintHex={theme.accentHex}
@@ -402,7 +415,7 @@ export default function EvidenceTab({
         </GlassCard>
 
         {/* (d) Evidence Breakdown Ring Donut */}
-        <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between">
+        <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
               Evidence breakdown
@@ -410,16 +423,16 @@ export default function EvidenceTab({
             <span className="text-xs text-[#9499A3]">{totalFlags} total</span>
           </div>
 
-          <div className="mt-3 flex items-center gap-4">
-            <div className="relative h-24 w-24 shrink-0 flex items-center justify-center">
-              <svg viewBox="0 0 112 112" className="h-24 w-24 -rotate-90">
+          <div className="mt-2 flex flex-col gap-3">
+            <div className="relative h-16 w-16 mx-auto shrink-0 flex items-center justify-center">
+              <svg viewBox="0 0 112 112" className="h-16 w-16 -rotate-90">
                 <circle
                   cx="56"
                   cy="56"
                   r={radius}
                   fill="none"
                   stroke="rgba(255,255,255,0.08)"
-                  strokeWidth="10"
+                  strokeWidth="12"
                 />
                 {totalFlags > 0 ? (
                   donutSegments.map((seg) => (
@@ -430,7 +443,7 @@ export default function EvidenceTab({
                       r={radius}
                       fill="none"
                       stroke={seg.color}
-                      strokeWidth="10"
+                      strokeWidth="12"
                       strokeDasharray={seg.dashArray}
                       strokeDashoffset={seg.dashOffset}
                     />
@@ -442,7 +455,7 @@ export default function EvidenceTab({
                     r={radius}
                     fill="none"
                     stroke={SEVERITY_COLORS.Safe}
-                    strokeWidth="10"
+                    strokeWidth="12"
                     strokeDasharray={circumference}
                     style={{
                       "--dash-total": circumference,
@@ -452,12 +465,12 @@ export default function EvidenceTab({
                   />
                 )}
               </svg>
-              <span className="absolute text-xl font-light text-white">
+              <span className="absolute text-base font-light text-white">
                 {totalFlags}
               </span>
             </div>
 
-            <div className="flex-1 space-y-1.5 text-xs">
+            <div className="w-full space-y-1 text-[11px]">
               {breakdownItems.map((item) => (
                 <div
                   key={item.label}
@@ -470,13 +483,34 @@ export default function EvidenceTab({
                     />
                     {item.label}
                   </span>
-                  <span className="text-[#9499A3] tabular-nums">
+                  <span className="text-[#9499A3] tabular-nums whitespace-nowrap">
                     {item.count} ({item.pct}%)
                   </span>
                 </div>
               ))}
             </div>
           </div>
+        </GlassCard>
+        </div>
+
+        {/* 3D Guardian Shield beside KPIs */}
+        <GlassCard
+          tintHex={theme.accentHex}
+          className="xl:col-span-3 p-5 flex flex-col items-center justify-between text-center"
+          interactive={false}
+        >
+          <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
+            Guardian Shield
+          </span>
+          <GuardianShield3D
+            riskScore={result.risk_score}
+            verdict={result.verdict}
+            pulseKey={`${result.verdict}:${result.risk_score}`}
+            size="md"
+          />
+          <span className="text-[11px] text-[#9499A3]">
+            Drag to rotate · Risk glow live
+          </span>
         </GlassCard>
       </div>
 
@@ -531,54 +565,81 @@ export default function EvidenceTab({
 
                 return (
                   <div key={stage.id} className="flex items-center flex-1 min-w-0">
-                    <div
-                      style={
-                        isReached
-                          ? {
-                              borderColor: `${stageColor}80`,
-                              backgroundImage: `radial-gradient(120% 80% at 50% 100%, ${stageColor}24 0%, transparent 70%), linear-gradient(180deg, #111113 0%, #17171A 100%)`,
-                            }
-                          : undefined
-                      }
-                      className={`flex-1 rounded-2xl border p-4 min-h-[116px] flex flex-col justify-between transition-all ${
-                        isScanningLit
-                          ? "border-white/70 bg-white/[0.1] animate-scan-node"
-                          : isReached
-                            ? "text-white"
-                            : isPredictedNext
-                              ? "border-white/40 bg-[#131316] animate-node-pulse"
-                              : "border-white/[0.07] bg-[#0B0B0C]"
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => toggleStageFlip(stage.id)}
+                      aria-label={`Toggle details for ${stage.label}`}
+                      className="tracker-flip-card flex-1 text-left cursor-pointer focus:outline-none"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-[#9499A3]">
-                          0{idx + 1}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                      <div
+                        className={`tracker-flip-inner min-h-[126px] ${
+                          flippedStages[stage.id] ? "is-flipped" : ""
+                        }`}
+                      >
+                        {/* Front */}
+                        <div
+                          style={
                             isReached
-                              ? "bg-white/10 text-white"
-                              : isPredictedNext
-                                ? "bg-white text-black"
-                                : "bg-white/[0.04] text-[#9499A3]"
+                              ? {
+                                  borderColor: `${stageColor}80`,
+                                  backgroundImage: `radial-gradient(120% 80% at 50% 100%, ${stageColor}24 0%, transparent 70%), linear-gradient(180deg, #111113 0%, #17171A 100%)`,
+                                }
+                              : undefined
+                          }
+                          className={`tracker-flip-face absolute inset-0 rounded-2xl border p-4 flex flex-col justify-between ${
+                            isScanningLit
+                              ? "border-white/70 bg-white/[0.1] animate-scan-node"
+                              : isReached
+                                ? "text-white"
+                                : isPredictedNext
+                                  ? "border-white/40 bg-[#131316] animate-node-pulse"
+                                  : "border-white/[0.07] bg-[#0B0B0C]"
                           }`}
                         >
-                          {isReached
-                            ? "Detected"
-                            : isPredictedNext
-                              ? "Likely Next"
-                              : "Unseen"}
-                        </span>
-                      </div>
-                      <div className="mt-2">
-                        <div className="text-sm font-semibold text-white">
-                          {stage.label}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-[#9499A3]">
+                              0{idx + 1}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                                isReached
+                                  ? "bg-white/10 text-white"
+                                  : isPredictedNext
+                                    ? "bg-white text-black"
+                                    : "bg-white/[0.04] text-[#9499A3]"
+                              }`}
+                            >
+                              {isReached
+                                ? "Detected"
+                                : isPredictedNext
+                                  ? "Likely Next"
+                                  : "Unseen"}
+                            </span>
+                          </div>
+                          <div className="mt-2">
+                            <div className="text-sm font-semibold text-white">
+                              {stage.label}
+                            </div>
+                            <p className="text-[11px] text-[#9499A3] leading-snug mt-1">
+                              Tap to flip
+                            </p>
+                          </div>
                         </div>
-                        <p className="text-[11px] text-[#9499A3] leading-snug mt-1">
-                          {stage.description}
-                        </p>
+
+                        {/* Back */}
+                        <div className="tracker-flip-face tracker-flip-back absolute inset-0 rounded-2xl border border-white/20 bg-[#131316] p-3.5 flex flex-col justify-between">
+                          <div className="text-[11px] font-semibold text-white">
+                            {stage.label}
+                          </div>
+                          <p className="text-[11px] text-[#D4D6DC] leading-snug">
+                            {stage.description}
+                          </p>
+                          <span className="text-[10px] text-[#9499A3]">
+                            Tap to return
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    </button>
 
                     {idx < PIPELINE_STAGES.length - 1 && (
                       <div className="flex items-center w-6 shrink-0" aria-hidden="true">
@@ -675,9 +736,13 @@ export default function EvidenceTab({
           <p className="text-sm sm:text-base text-[#E4E4E7]">
             <span className="font-semibold text-white">Next watch-out: </span>
             {result.risk_score >= 25
-              ? `They will probably ask you to ${
-                  result.predicted_next || predictedStageObj.predictedPrompt
-                } next.`
+              ? (() => {
+                  const pred = (result.predicted_next || predictedStageObj.predictedPrompt).trim();
+                  if (/^(the |they )/i.test(pred) || pred.length > 65 || pred.endsWith(".")) {
+                    return pred;
+                  }
+                  return `They will probably ask you to ${pred} next.`;
+                })()
               : "No active progression detected right now, but never share OTPs or click unverified links."}
           </p>
         </div>
@@ -819,6 +884,14 @@ export default function EvidenceTab({
           )}
         </GlassCard>
       </div>
+
+      <LinksCard links={result.links} language={language} />
+
+      <AppendContextCard
+        onAppend={onAppendContext}
+        isUpdating={isUpdating}
+        language={language}
+      />
     </div>
   );
 }

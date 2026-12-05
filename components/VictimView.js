@@ -19,42 +19,26 @@ import {
 } from "lucide-react";
 import {
   CRITICAL_INTERVENTION_THRESHOLD,
+  FEATURES,
   SUPPORTED_LANGUAGES,
 } from "@/lib/config";
+import { t } from "@/lib/i18n";
 import { getVerdictTheme } from "@/lib/severity";
+import { getFamilyPhone, getFamilySafeWord, saveFamilyPhone } from "@/lib/storage";
+import AppendContextCard from "./AppendContextCard";
 import GlassCard from "./GlassCard";
-
-const FAMILY_PHONE_KEY = "hangup_family_whatsapp_number";
-
-function safeGetFamilyPhone() {
-  try {
-    if (typeof window === "undefined") return "";
-    return window.localStorage.getItem(FAMILY_PHONE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-function safeSaveFamilyPhone(value) {
-  try {
-    if (typeof window === "undefined") return;
-    const cleaned = value.replace(/[^\d]/g, "");
-    if (cleaned) {
-      window.localStorage.setItem(FAMILY_PHONE_KEY, cleaned);
-    } else {
-      window.localStorage.removeItem(FAMILY_PHONE_KEY);
-    }
-  } catch {
-    // App must continue working smoothly even if storage fails or is blocked
-  }
-}
+import GuardianShield3D from "./GuardianShield3D";
+import LinksCard from "./LinksCard";
 
 export default function VictimView({
   result,
+  language = "en-IN",
   onOpenEvidence,
   onNewCheck,
+  onAppendContext,
+  isUpdating = false,
 }) {
-  const [selectedLang, setSelectedLang] = useState("en-IN");
+  const [selectedLang, setSelectedLang] = useState(language);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speakNote, setSpeakNote] = useState("");
   const [translatedText, setTranslatedText] = useState("");
@@ -65,13 +49,19 @@ export default function VictimView({
   const [reportAnswer, setReportAnswer] = useState(null); // "YES" | "NO" | null
 
   const [familyPhone, setFamilyPhone] = useState("");
+  const [familySafeWord, setFamilySafeWord] = useState("");
   const [copiedScript, setCopiedScript] = useState(false);
 
   const [interventionDismissed, setInterventionDismissed] = useState(false);
   const audioRef = useRef(null);
 
   useEffect(() => {
-    setFamilyPhone(safeGetFamilyPhone());
+    setSelectedLang(language);
+  }, [language]);
+
+  useEffect(() => {
+    setFamilyPhone(getFamilyPhone());
+    setFamilySafeWord(getFamilySafeWord());
     setInterventionDismissed(false);
     setShowSayThis(false);
     setShowFamilyBox(false);
@@ -118,7 +108,7 @@ export default function VictimView({
     setIsSpeaking(false);
   }
 
-  function speakWithBrowserEnglish(textToSpeak) {
+  function speakWithBrowser(textToSpeak, speechLang = "en-IN") {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       setSpeakNote("Audio playback is not supported on this browser.");
       setIsSpeaking(false);
@@ -126,7 +116,7 @@ export default function VictimView({
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = "en-IN";
+    utterance.lang = speechLang;
     utterance.rate = 0.95;
     utterance.onend = () => setIsSpeaking(false);
     utterance.onerror = () => {
@@ -144,6 +134,13 @@ export default function VictimView({
 
     setIsSpeaking(true);
     setSpeakNote("");
+
+    // English (Canada) uses browser speechSynthesis directly with lang="en-CA"
+    if (selectedLang === "en-CA") {
+      setTranslatedText("");
+      speakWithBrowser(result.main_instruction, "en-CA");
+      return;
+    }
 
     try {
       const res = await fetch("/api/speak", {
@@ -168,20 +165,20 @@ export default function VictimView({
         );
         audioRef.current = audio;
         audio.onended = () => setIsSpeaking(false);
-        audio.onerror = () => speakWithBrowserEnglish(result.main_instruction);
+        audio.onerror = () => speakWithBrowser(result.main_instruction, selectedLang);
         await audio.play();
         return;
       }
 
       if (selectedLang !== "en-IN") {
-        setSpeakNote("Regional voice unavailable right now. Playing English voice.");
+        setSpeakNote("Regional voice unavailable right now. Playing browser voice.");
       }
-      speakWithBrowserEnglish(result.main_instruction);
+      speakWithBrowser(result.main_instruction, selectedLang);
     } catch {
       if (selectedLang !== "en-IN") {
-        setSpeakNote("Regional voice unavailable right now. Playing English voice.");
+        setSpeakNote("Regional voice unavailable right now. Playing browser voice.");
       }
-      speakWithBrowserEnglish(result.main_instruction);
+      speakWithBrowser(result.main_instruction, selectedLang);
     }
   }
 
@@ -206,7 +203,7 @@ export default function VictimView({
   function renderReadAloudBar() {
     return (
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="victim-lang-select" className="sr-only">
             Choose language for Read it aloud
           </label>
@@ -232,7 +229,7 @@ export default function VictimView({
             className="tap-press inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white text-black hover:bg-[#EAECEF] px-4 sm:px-5 py-2.5 min-h-[48px] text-[15px] sm:text-base font-semibold transition-colors cursor-pointer"
           >
             {isSpeaking ? <VolumeX size={19} className="shrink-0" /> : <Volume2 size={19} className="shrink-0" />}
-            <span>{isSpeaking ? "Stop reading" : "Read it aloud"}</span>
+            <span>{isSpeaking ? t(language, "stopReading") : t(language, "readAloud")}</span>
           </button>
         </div>
 
@@ -256,7 +253,7 @@ export default function VictimView({
             }`}
           >
             <MessageSquareQuote size={20} />
-            <span>What to say</span>
+            <span>{t(language, "whatToSay")}</span>
           </button>
 
           {/* Button 2: Alert my family */}
@@ -270,7 +267,7 @@ export default function VictimView({
             }`}
           >
             <Share2 size={20} />
-            <span>Alert my family</span>
+            <span>{t(language, "alertFamily")}</span>
           </button>
 
           {/* Button 3: Report it */}
@@ -284,7 +281,7 @@ export default function VictimView({
             }`}
           >
             <ShieldAlert size={20} />
-            <span>Report it</span>
+            <span>{t(language, "reportIt")}</span>
           </button>
         </div>
 
@@ -307,6 +304,12 @@ export default function VictimView({
             <p className="text-[20px] leading-relaxed font-medium text-white bg-black/40 rounded-xl p-4 border border-white/10">
               &ldquo;{result.say_this}&rdquo;
             </p>
+            {FEATURES.FAMILY_SAFE_WORD && (
+              <p className="text-base text-[#D4D6DC]">
+                If they claim to be family: <strong>Ask them for our family safe word.</strong>
+                {familySafeWord ? " (You have a safe word saved on this device—never say it first.)" : ""}
+              </p>
+            )}
           </div>
         )}
 
@@ -330,7 +333,7 @@ export default function VictimView({
                 value={familyPhone}
                 onChange={(e) => {
                   setFamilyPhone(e.target.value);
-                  safeSaveFamilyPhone(e.target.value);
+                  saveFamilyPhone(e.target.value);
                 }}
                 placeholder="91XXXXXXXXXX (optional)"
                 className="w-full rounded-xl bg-black/50 border border-white/15 px-4 py-3 text-[18px] text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
@@ -459,6 +462,13 @@ export default function VictimView({
     );
   }
 
+  const localizedBannerTitle =
+    theme.level === "RED"
+      ? t(language, "bannerScam")
+      : theme.level === "AMBER"
+        ? t(language, "bannerCareful")
+        : t(language, "bannerNoStrong");
+
   return (
     <>
       {/* Full-screen Red Intervention Overlay when risk_score >= 85 */}
@@ -473,7 +483,7 @@ export default function VictimView({
             <div className="flex items-center justify-between gap-3">
               <div className="inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-white px-4 py-2 text-sm sm:text-base font-bold uppercase tracking-wide">
                 <AlertOctagon size={20} />
-                <span>High Scam Danger</span>
+                <span>{t(language, "highScamDanger")}</span>
               </div>
               <button
                 type="button"
@@ -481,7 +491,7 @@ export default function VictimView({
                 className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-4 py-2.5 min-h-[48px] text-sm font-medium text-white cursor-pointer"
               >
                 <X size={16} />
-                <span>I hung up — show summary</span>
+                <span>{t(language, "iHungUp")}</span>
               </button>
             </div>
 
@@ -490,7 +500,7 @@ export default function VictimView({
                 id="hangup-intervention-title"
                 className="text-4xl sm:text-6xl font-bold tracking-tight text-[#FF5A2C]"
               >
-                HANG UP NOW
+                {t(language, "hangUpNow")}
               </h1>
 
               <p className="text-2xl sm:text-3xl font-semibold text-white leading-snug">
@@ -498,8 +508,7 @@ export default function VictimView({
               </p>
 
               <p className="text-[18px] text-[#F5F5F7] leading-relaxed">
-                Tap the red End Call button on your phone yourself. HangUp cannot
-                control or disconnect your phone call.
+                {t(language, "cannotEndCallNote")}
               </p>
 
               {renderReadAloudBar()}
@@ -512,7 +521,7 @@ export default function VictimView({
 
               <div className="rounded-2xl bg-[#1A0D0A] border border-[#FF5A2C]/40 p-4 space-y-2">
                 <div className="text-sm uppercase tracking-wider font-semibold text-[#FF8C6B]">
-                  Say this if you need an excuse to hang up:
+                  {t(language, "sayExcuseHeading")}
                 </div>
                 <p className="text-[20px] font-medium text-white">
                   &ldquo;{result.say_this}&rdquo;
@@ -527,6 +536,15 @@ export default function VictimView({
 
       {/* Calm Default Victim View (No KPIs, donuts, or jargon) */}
       <div className="mx-auto max-w-3xl space-y-6 pb-28 md:pb-10">
+        <div className="flex justify-center">
+          <GuardianShield3D
+            riskScore={result.risk_score}
+            verdict={result.verdict}
+            pulseKey={`${result.verdict}:${result.risk_score}`}
+            size="sm"
+          />
+        </div>
+
         {/* Full-width Severity Banner */}
         <div
           role="status"
@@ -535,7 +553,7 @@ export default function VictimView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-base font-bold tracking-wide border bg-black/35 border-white/15 text-white">
               <BannerIcon size={22} style={{ color: theme.accentHex }} />
-              <span>{theme.bannerTitle}</span>
+              <span>{localizedBannerTitle}</span>
             </div>
 
             <button
@@ -543,7 +561,7 @@ export default function VictimView({
               onClick={onNewCheck}
               className="rounded-full bg-white/[0.08] hover:bg-white/[0.15] px-4 py-2 min-h-[44px] text-sm font-medium text-white cursor-pointer"
             >
-              Check another
+              {t(language, "checkAnother")}
             </button>
           </div>
 
@@ -555,7 +573,7 @@ export default function VictimView({
           {/* Plain Why (max 3 short sentences, min 18px) */}
           <div className="space-y-2">
             <div className="text-sm font-semibold uppercase tracking-wider text-[#B4B8C2]">
-              Why
+              {t(language, "whyHeading")}
             </div>
             <p className="text-[18px] sm:text-[20px] text-[#F5F5F7] leading-relaxed">
               {result.why_simple}
@@ -576,6 +594,28 @@ export default function VictimView({
           {renderThreeActionButtons()}
         </GlassCard>
 
+        {/* Extracted Screenshot Text Review */}
+        {result.extracted_text && (
+          <GlassCard className="p-5 sm:p-6 space-y-2" interactive={false}>
+            <div className="text-sm font-semibold uppercase tracking-wider text-[#B4B8C2]">
+              Text read from screenshot (review)
+            </div>
+            <p className="text-base text-[#E4E4E7] whitespace-pre-wrap bg-black/40 rounded-xl p-4 border border-white/10">
+              {result.extracted_text}
+            </p>
+          </GlassCard>
+        )}
+
+        {/* Heuristic Link Checker */}
+        <LinksCard links={result.links} language={language} />
+
+        {/* Add what they said next */}
+        <AppendContextCard
+          onAppend={onAppendContext}
+          isUpdating={isUpdating}
+          language={language}
+        />
+
         {/* Simple navigation link to Evidence tab */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-2">
           <p className="text-base text-[#B4B8C2]">{result.uncertainty}</p>
@@ -585,7 +625,7 @@ export default function VictimView({
             className="shrink-0 inline-flex items-center gap-2 rounded-full bg-[#161618] hover:bg-[#222226] border border-white/15 px-5 py-3 min-h-[48px] text-base font-medium text-white cursor-pointer"
           >
             <FileSearch size={18} />
-            <span>Show how I decided</span>
+            <span>{t(language, "showHowDecided")}</span>
           </button>
         </div>
       </div>

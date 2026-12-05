@@ -11,6 +11,7 @@ import {
   Share2,
   ShieldAlert,
 } from "lucide-react";
+import { t } from "@/lib/i18n";
 import GlassCard from "./GlassCard";
 
 function CopyButton({ text, label = "Copy" }) {
@@ -38,7 +39,7 @@ function CopyButton({ text, label = "Copy" }) {
   );
 }
 
-export default function RespondTab({ result, onGoToCheck }) {
+export default function RespondTab({ result, language = "en-IN", onGoToCheck }) {
   if (!result) {
     return (
       <div className="mx-auto max-w-3xl pb-28 md:pb-10">
@@ -91,10 +92,10 @@ export default function RespondTab({ result, onGoToCheck }) {
     <div className="mx-auto max-w-5xl space-y-6 pb-28 md:pb-10">
       <div className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-white">
-          Step-by-step response plan
+          {t(language, "respondTitle")}
         </h1>
         <p className="text-sm sm:text-base text-[#9499A3]">
-          Copyable scripts and official Indian cyber-fraud reporting channels.
+          {t(language, "respondSubtitle")}
         </p>
       </div>
 

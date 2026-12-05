@@ -5,17 +5,25 @@ import {
   Clock,
   Download,
   FileSearch,
+  Globe,
+  LogIn,
+  LogOut,
   PhoneCall,
+  Radio,
   RotateCcw,
+  Settings,
   ShieldAlert,
 } from "lucide-react";
+import { FEATURES, SUPPORTED_LANGUAGES } from "@/lib/config";
+import { t } from "@/lib/i18n";
 import ShieldLogo from "./ShieldLogo";
 
 const NAV_ITEMS = [
-  { id: "check", label: "Check", icon: ShieldAlert },
-  { id: "evidence", label: "Evidence", icon: FileSearch },
-  { id: "respond", label: "Respond", icon: CheckCircle2 },
-  { id: "history", label: "History", icon: Clock },
+  { id: "check", key: "navCheck", icon: ShieldAlert },
+  ...(FEATURES.CALL_DEMO ? [{ id: "call", key: "navCallDemo", icon: Radio }] : []),
+  { id: "evidence", key: "navEvidence", icon: FileSearch },
+  { id: "respond", key: "navRespond", icon: CheckCircle2 },
+  { id: "history", key: "navHistory", icon: Clock },
 ];
 
 export default function TopNav({
@@ -25,7 +33,16 @@ export default function TopNav({
   canInstall = false,
   onInstallClick,
   onNewCheck,
+  onOpenSettings,
+  user = null,
+  onOpenAuth,
+  onSignOut,
+  language = "en-IN",
+  onLanguageChange,
 }) {
+  const userInitials = user?.email
+    ? user.email.slice(0, 2).toUpperCase()
+    : null;
   return (
     <>
       {/* Top Bar */}
@@ -58,14 +75,14 @@ export default function TopNav({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm transition-all cursor-pointer ${
                     isActive
                       ? "bg-white text-black font-medium shadow-sm"
                       : "text-[#B4B8C2] hover:text-white hover:bg-white/[0.05]"
                   }`}
                 >
                   <Icon size={15} />
-                  <span>{item.label}</span>
+                  <span>{t(language, item.key)}</span>
                   {item.id === "history" && historyCount > 0 && (
                     <span
                       className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[11px] leading-none font-medium ${
@@ -84,6 +101,31 @@ export default function TopNav({
 
           {/* Right Icon Actions */}
           <div className="flex items-center gap-2">
+            {FEATURES.MULTILINGUAL && onLanguageChange && (
+              <div className="relative flex items-center">
+                <Globe
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 text-[#B4B8C2]"
+                  aria-hidden="true"
+                />
+                <label htmlFor="top-language-select" className="sr-only">
+                  Language
+                </label>
+                <select
+                  id="top-language-select"
+                  value={language}
+                  onChange={(e) => onLanguageChange(e.target.value)}
+                  className="rounded-full bg-[#0E0E0F] hover:bg-[#18181B] border border-white/[0.1] pl-7 pr-3 py-2 min-h-[40px] text-xs font-medium text-white focus:outline-none focus:border-white/30 cursor-pointer"
+                >
+                  {SUPPORTED_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code} className="bg-[#121214]">
+                      {lang.nativeLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {canInstall && (
               <button
                 type="button"
@@ -91,7 +133,7 @@ export default function TopNav({
                 className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/[0.09] hover:bg-white/[0.15] border border-white/[0.1] px-3 sm:px-3.5 py-2 text-xs font-medium text-white transition-colors min-h-[40px] cursor-pointer"
               >
                 <Download size={14} className="shrink-0" />
-                <span>Install app</span>
+                <span>{t(language, "installApp")}</span>
               </button>
             )}
 
@@ -103,6 +145,46 @@ export default function TopNav({
             >
               <PhoneCall size={16} />
             </a>
+
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                title={t(language, "settings")}
+                aria-label={t(language, "settings")}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0E0E0F] border border-white/[0.08] text-[#E4E4E7] hover:text-white hover:border-white/20 transition-colors cursor-pointer"
+              >
+                <Settings size={16} />
+              </button>
+            )}
+
+            {FEATURES.SUPABASE_HISTORY && onOpenAuth && (
+              user ? (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title={`Signed in as ${user.email || "user"} — Sign out`}
+                  aria-label="Sign out"
+                  className="flex items-center gap-1.5 rounded-full bg-[#0E0E0F] border border-white/[0.12] px-2.5 h-10 text-xs font-semibold text-white hover:border-white/30 cursor-pointer"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-black text-[10px]">
+                    {userInitials || "HU"}
+                  </span>
+                  <LogOut size={13} className="hidden sm:inline" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  aria-label={t(language, "signIn")}
+                  title={t(language, "signIn")}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0E0E0F] hover:bg-[#18181B] border border-white/[0.1] px-2.5 sm:px-3 py-2 min-h-[40px] text-xs font-medium text-white cursor-pointer"
+                >
+                  <LogIn size={14} />
+                  <span className="hidden sm:inline">{t(language, "signIn")}</span>
+                </button>
+              )
+            )}
 
             <button
               type="button"
@@ -122,7 +204,7 @@ export default function TopNav({
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 safe-bottom bg-[#0A0A0B]/95 backdrop-blur-xl border-t border-white/[0.08]"
       >
-        <div className="grid grid-cols-4 gap-1 px-2 py-1.5">
+        <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -131,14 +213,14 @@ export default function TopNav({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`tap-press relative flex flex-col items-center justify-center gap-1 rounded-2xl min-h-[50px] px-1 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`tap-press relative flex flex-col items-center justify-center gap-0.5 rounded-2xl min-h-[50px] px-0.5 py-1 text-[10px] font-medium transition-colors cursor-pointer ${
                   isActive
                     ? "bg-white text-black"
                     : "text-[#B4B8C2] hover:text-white"
                 }`}
               >
-                <Icon size={18} />
-                <span>{item.label}</span>
+                <Icon size={17} />
+                <span className="truncate max-w-full">{t(language, item.key)}</span>
                 {item.id === "history" && historyCount > 0 && (
                   <span
                     className={`absolute top-1.5 right-3 rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold ${

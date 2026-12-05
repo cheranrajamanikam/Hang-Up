@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
+  ImagePlus,
   Lock,
   Mic,
   RefreshCw,
@@ -11,15 +12,25 @@ import {
   X,
 } from "lucide-react";
 import { startAudioCapture } from "@/lib/audio";
-import { MAX_AUDIO_SECONDS, MAX_INPUT_CHARS, PIPELINE_STAGES } from "@/lib/config";
+import {
+  FEATURES,
+  MAX_AUDIO_SECONDS,
+  MAX_INPUT_CHARS,
+  PIPELINE_STAGES,
+} from "@/lib/config";
+import { t } from "@/lib/i18n";
+import { compressScreenshot } from "@/lib/image";
 import { SAMPLE_MESSAGES } from "@/lib/samples";
 import GlassCard from "./GlassCard";
+import GuardianShield3D from "./GuardianShield3D";
 import ShieldLogo from "./ShieldLogo";
 
 export default function CheckTab({
   text,
+  language = "en-IN",
   onTextChange,
   onAnalyze,
+  onAnalyzeImage,
   isAnalyzing,
   error,
   onRetry,
@@ -27,12 +38,14 @@ export default function CheckTab({
 }) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isReadingImage, setIsReadingImage] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceMessage, setVoiceMessage] = useState("");
   const [activeScanStage, setActiveScanStage] = useState(0);
 
   const recorderRef = useRef(null);
   const timerRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   // Animate Script Tracker nodes left-to-right while AI runs
   useEffect(() => {
@@ -140,24 +153,46 @@ export default function CheckTab({
     setRecordSeconds(0);
   }
 
+  async function handleImagePicked(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !onAnalyzeImage) return;
+
+    setVoiceMessage("");
+    setIsReadingImage(true);
+    try {
+      const compressed = await compressScreenshot(file);
+      await onAnalyzeImage(compressed);
+    } catch (err) {
+      setVoiceMessage(
+        err?.message || "Could not read screenshot. Please try pasting the text."
+      );
+    } finally {
+      setIsReadingImage(false);
+    }
+  }
+
   const charCount = text.length;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-28 md:pb-10">
       {/* Hero */}
       <div className="hero-perspective text-center pt-2 sm:pt-4 space-y-3">
+        <div className="flex justify-center">
+          <GuardianShield3D riskScore={null} size="md" />
+        </div>
+
         <div className="inline-flex items-center gap-2 rounded-full bg-[#0E0E0F] border border-white/[0.08] px-4 py-1.5 text-xs font-medium text-[#D4D6DC]">
           <ShieldLogo size={15} className="text-white" />
-          <span>HangUp — Fraud Shield Co-Pilot</span>
+          <span>{t(language, "heroBadge")}</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl font-light tracking-tight text-white">
-          HangUp
+          {t(language, "appName")}
         </h1>
 
         <p className="mx-auto max-w-xl text-sm sm:text-base text-[#9FA5B0] leading-relaxed">
-          Check a scary call, WhatsApp message, or SMS while it is happening—before
-          you send money or share an OTP.
+          {t(language, "heroSubtitle")}
         </p>
       </div>
 
@@ -169,7 +204,7 @@ export default function CheckTab({
               htmlFor="scam-input"
               className="text-sm sm:text-base font-medium text-white"
             >
-              What is the caller or sender saying?
+              {t(language, "inputLabel")}
             </label>
             <div className="flex items-center gap-2">
               <span className="text-xs text-[#9499A3]">
@@ -183,7 +218,7 @@ export default function CheckTab({
                   className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] px-2.5 py-1 text-xs text-[#D4D6DC] cursor-pointer"
                 >
                   <X size={12} />
-                  Clear
+                  {t(language, "clear")}
                 </button>
               )}
             </div>
@@ -195,7 +230,7 @@ export default function CheckTab({
             maxLength={MAX_INPUT_CHARS}
             value={text}
             onChange={(e) => onTextChange(e.target.value)}
-            placeholder="Paste or type what the caller or sender is saying..."
+            placeholder={t(language, "inputPlaceholder")}
             className="w-full rounded-2xl bg-[#070708] border border-white/[0.08] focus:border-white/35 focus:outline-none p-4 text-base sm:text-lg text-white placeholder:text-[#8E939D] leading-relaxed resize-y min-h-[150px]"
           />
 
@@ -206,14 +241,18 @@ export default function CheckTab({
                 <button
                   type="button"
                   onClick={handleStartRecording}
-                  disabled={isTranscribing || isAnalyzing}
+                  disabled={isTranscribing || isAnalyzing || isReadingImage}
                   className="tap-press inline-flex items-center gap-2 rounded-full bg-[#1B1B1E] hover:bg-[#252529] border border-white/[0.1] px-4 py-2.5 min-h-[48px] text-sm font-medium text-white transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Mic size={17} />
                   <span>
-                    {isTranscribing ? "Transcribing..." : "Record voice clip"}
+                    {isTranscribing
+                      ? t(language, "transcribing")
+                      : t(language, "recordVoice")}
                   </span>
-                  <span className="text-xs text-[#9499A3]">(max 30s)</span>
+                  <span className="text-xs text-[#9499A3]">
+                    {t(language, "maxSeconds")}
+                  </span>
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -236,11 +275,36 @@ export default function CheckTab({
                   </button>
                 </div>
               )}
+
+              {FEATURES.SCREENSHOT_INPUT && onAnalyzeImage && !isRecording && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImagePicked}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isTranscribing || isAnalyzing || isReadingImage}
+                    className="tap-press inline-flex items-center gap-2 rounded-full bg-[#1B1B1E] hover:bg-[#252529] border border-white/[0.1] px-4 py-2.5 min-h-[48px] text-sm font-medium text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <ImagePlus size={17} />
+                    <span>
+                      {isReadingImage
+                        ? "Reading image..."
+                        : t(language, "uploadScreenshot")}
+                    </span>
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="inline-flex items-center gap-1.5 text-xs text-[#9499A3]">
               <Lock size={13} />
-              <span>Audio is not stored. Only text is analyzed.</span>
+              <span>{t(language, "privacyAudio")}</span>
             </div>
           </div>
 
@@ -253,7 +317,7 @@ export default function CheckTab({
           {/* 4 Hardcoded Samples */}
           <div className="space-y-2.5 pt-1">
             <p className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
-              Try a sample scenario
+              {t(language, "trySample")}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {SAMPLE_MESSAGES.map((sample) => (
@@ -273,7 +337,7 @@ export default function CheckTab({
                     </div>
                   </div>
                   <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#D4D6DC]">
-                    Load
+                    {t(language, "load")}
                   </span>
                 </button>
               ))}
@@ -296,7 +360,7 @@ export default function CheckTab({
                 className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-black px-4 py-2 min-h-[44px] text-xs font-semibold shrink-0 cursor-pointer"
               >
                 <RefreshCw size={14} />
-                Retry
+                {t(language, "retry")}
               </button>
             </div>
           )}
@@ -309,7 +373,7 @@ export default function CheckTab({
               disabled={isAnalyzing || isRecording || isTranscribing || !text.trim()}
               className="tap-press w-full flex items-center justify-center gap-2.5 rounded-full bg-white hover:bg-[#EAECEF] disabled:bg-white/25 disabled:text-black/60 text-black font-semibold text-base sm:text-lg min-h-[54px] px-6 shadow-[0_12px_32px_rgba(0,0,0,0.65)] transition-all cursor-pointer"
             >
-              <span>{isAnalyzing ? "Checking for scam signs..." : "Check now"}</span>
+              <span>{isAnalyzing ? t(language, "checking") : t(language, "checkNow")}</span>
               {!isAnalyzing && <ArrowRight size={19} />}
             </button>
           </div>

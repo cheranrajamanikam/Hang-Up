@@ -1,69 +1,421 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowLeft,
   ChevronRight,
   Clock,
+  Download,
+  FileJson,
+  FileText,
+  Image as ImageIcon,
+  MessageSquare,
+  Radio,
+  Search,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { t } from "@/lib/i18n";
 import { getVerdictTheme } from "@/lib/severity";
 import GlassCard from "./GlassCard";
 
+const TYPE_ICONS = {
+  call: Radio,
+  screenshot: ImageIcon,
+  message: MessageSquare,
+};
+
+const TYPE_LABELS = {
+  call: "Call",
+  screenshot: "Screenshot",
+  message: "Message",
+};
+
 export default function HistoryTab({
   history,
+  language = "en-IN",
+  user = null,
   onSelectEntry,
+  onOpenEvidenceEntry,
+  onDeleteEntry,
   onClearHistory,
   onGoToCheck,
 }) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all"); // all | call | message | screenshot
+  const [severityFilter, setSeverityFilter] = useState("all"); // all | RED | AMBER | GREEN
+  const [selectedId, setSelectedId] = useState(null);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return history.filter((entry) => {
+      const entryType = entry.type || "message";
+      if (typeFilter !== "all" && entryType !== typeFilter) return false;
+
+      const theme = getVerdictTheme(entry.result);
+      if (severityFilter !== "all" && theme.level !== severityFilter) return false;
+
+      if (!q) return true;
+      const haystack = [
+        entry.title,
+        entry.text,
+        entry.result?.scam_type,
+        entry.result?.main_instruction,
+        entry.result?.summary?.what_happened,
+        entry.result?.summary?.tactics_summary,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [history, searchQuery, typeFilter, severityFilter]);
+
+  const selectedEntry = useMemo(
+    () => history.find((e) => e.id === selectedId) || null,
+    [history, selectedId]
+  );
+
+  async function handleDownloadAllPdf() {
+    if (filtered.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { downloadEntriesPdf } = await import("@/lib/export");
+      await downloadEntriesPdf(filtered, "hangup-all-summaries.pdf");
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }
+
+  async function handleDownloadItemPdf(entry) {
+    if (!entry || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { downloadEntriesPdf } = await import("@/lib/export");
+      await downloadEntriesPdf([entry], `hangup-${entry.type || "check"}-${entry.id}.pdf`);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }
+
+  async function handleDownloadItemTxt(entry) {
+    const { downloadEntryTxt } = await import("@/lib/export");
+    downloadEntryTxt(entry);
+  }
+
+  async function handleDownloadAllJson() {
+    const { downloadAllEntriesJson } = await import("@/lib/export");
+    downloadAllEntriesJson(filtered);
+  }
+
+  if (selectedEntry) {
+    const r = selectedEntry.result || {};
+    const summary = r.summary || {};
+    const theme = getVerdictTheme(r);
+    const TypeIcon = TYPE_ICONS[selectedEntry.type] || MessageSquare;
+    const VerdictIcon =
+      theme.level === "RED"
+        ? AlertOctagon
+        : theme.level === "AMBER"
+          ? AlertTriangle
+          : ShieldCheck;
+
+    return (
+      <div className="mx-auto max-w-4xl space-y-5 pb-28 md:pb-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setSelectedId(null)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#141416] hover:bg-[#1E1E22] border border-white/[0.08] px-4 py-2 min-h-[44px] text-sm font-medium text-white cursor-pointer"
+          >
+            <ArrowLeft size={16} />
+            <span>Back to history</span>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleDownloadItemPdf(selectedEntry)}
+              disabled={isExportingPdf}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-black font-semibold px-4 py-2 min-h-[44px] text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+            >
+              <Download size={15} />
+              <span>{isExportingPdf ? "Generating PDF..." : "Download PDF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadItemTxt(selectedEntry)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white font-medium px-4 py-2 min-h-[44px] text-xs sm:text-sm cursor-pointer"
+            >
+              <FileText size={15} />
+              <span>Download TXT</span>
+            </button>
+            {onDeleteEntry && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteEntry(selectedEntry);
+                  setSelectedId(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#FF5A2C]/15 hover:bg-[#FF5A2C]/25 border border-[#FF5A2C]/40 text-[#FF8C6B] font-medium px-4 py-2 min-h-[44px] text-xs sm:text-sm cursor-pointer"
+              >
+                <Trash2 size={15} />
+                <span>Delete item</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <GlassCard tintHex={theme.accentHex} className="p-6 space-y-5" interactive={false}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1 text-xs font-medium text-white">
+                <TypeIcon size={13} />
+                {TYPE_LABELS[selectedEntry.type] || "Message"}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${theme.badgeBg}`}
+              >
+                <VerdictIcon size={13} />
+                {theme.chipLabel} · {r.risk_score}/100
+              </span>
+              <span className="text-xs text-[#9499A3]">
+                {selectedEntry.timestamp} · {selectedEntry.language || "en-IN"}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSelectEntry(selectedEntry)}
+                className="rounded-full bg-white text-black font-semibold px-4 py-2 text-xs min-h-[40px] cursor-pointer"
+              >
+                Open Victim View
+              </button>
+              {onOpenEvidenceEntry && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEvidenceEntry(selectedEntry)}
+                  className="rounded-full bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2 text-xs min-h-[40px] cursor-pointer"
+                >
+                  Open Evidence
+                </button>
+              )}
+            </div>
+          </div>
+
+          <h2 className="text-xl sm:text-2xl font-semibold text-white">
+            {selectedEntry.title || r.scam_type}
+          </h2>
+
+          {/* Structured AI Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-black/40 border border-white/[0.08] p-4 space-y-1">
+              <div className="text-xs uppercase tracking-wider text-[#9499A3]">
+                What happened
+              </div>
+              <p className="text-sm sm:text-base text-white">
+                {summary.what_happened || r.why_simple}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-black/40 border border-white/[0.08] p-4 space-y-1">
+              <div className="text-xs uppercase tracking-wider text-[#9499A3]">
+                Tactics
+              </div>
+              <p className="text-sm sm:text-base text-white">
+                {summary.tactics_summary ||
+                  ((r.tactics || []).map((tItem) => tItem.name).join(", ") ||
+                    "None matched")}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-black/40 border border-white/[0.08] p-4 space-y-1">
+              <div className="text-xs uppercase tracking-wider text-[#9499A3]">
+                Verdict
+              </div>
+              <p className="text-sm sm:text-base text-white">
+                {summary.verdict_summary || `${r.verdict} (${r.risk_score}/100)`}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-black/40 border border-white/[0.08] p-4 space-y-1">
+              <div className="text-xs uppercase tracking-wider text-[#9499A3]">
+                What to do
+              </div>
+              <p className="text-sm sm:text-base text-white">
+                {summary.what_to_do || r.main_instruction}
+              </p>
+            </div>
+          </div>
+
+          {/* Full Transcript / Text */}
+          <div className="space-y-2">
+            <div className="text-xs uppercase tracking-wider text-[#9499A3]">
+              {selectedEntry.type === "call"
+                ? "Full call transcript"
+                : selectedEntry.type === "screenshot"
+                  ? "Text extracted from screenshot"
+                  : "Message checked"}
+            </div>
+            <div className="rounded-2xl bg-[#070708] border border-white/[0.08] p-4 text-sm sm:text-base text-[#E4E4E7] whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto thin-scroll">
+              {selectedEntry.text}
+            </div>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-28 md:pb-10">
+    <div className="mx-auto max-w-5xl space-y-6 pb-28 md:pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-white">
-            Session history
+            {t(language, "historyTitle")}
           </h1>
           <p className="text-sm text-[#9499A3]">
-            Kept in memory only for this session. Nothing is saved to any server
-            or database.
+            {user
+              ? `${t(language, "historySubtitleCloud")} (${user.email || "Signed in"})`
+              : t(language, "historySubtitleGuest")}
           </p>
         </div>
 
         {history.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearHistory}
-            className="self-start inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] px-4 py-2 min-h-[44px] text-xs font-medium text-[#E4E4E7] cursor-pointer"
-          >
-            <Trash2 size={14} />
-            <span>Clear session</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadAllPdf}
+              disabled={isExportingPdf || filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-black font-semibold px-4 py-2 min-h-[44px] text-xs cursor-pointer disabled:opacity-50"
+            >
+              <Download size={14} />
+              <span>
+                {isExportingPdf ? "Preparing PDF..." : "Download all summaries (PDF)"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadAllJson}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.1] px-4 py-2 min-h-[44px] text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+            >
+              <FileJson size={14} />
+              <span>JSON</span>
+            </button>
+
+            {!confirmDeleteAll ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAll(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#FF5A2C]/10 hover:bg-[#FF5A2C]/20 border border-[#FF5A2C]/35 px-4 py-2 min-h-[44px] text-xs font-medium text-[#FF8C6B] cursor-pointer"
+              >
+                <Trash2 size={14} />
+                <span>{t(language, "clearSession")}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onClearHistory();
+                  setConfirmDeleteAll(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#FF5A2C] text-white px-4 py-2 min-h-[44px] text-xs font-semibold cursor-pointer"
+              >
+                <span>Confirm delete all</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
+
+      {/* Filters & Search */}
+      {history.length > 0 && (
+        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+          <div className="relative flex-1">
+            <Search
+              size={16}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9499A3]"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search title, transcript, or tactics..."
+              className="w-full rounded-full bg-[#0E0E0F] border border-white/[0.08] pl-10 pr-4 py-2.5 min-h-[44px] text-sm text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/30"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {["all", "call", "message", "screenshot"].map((tp) => (
+              <button
+                key={tp}
+                type="button"
+                onClick={() => setTypeFilter(tp)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium min-h-[36px] cursor-pointer ${
+                  typeFilter === tp
+                    ? "bg-white text-black"
+                    : "bg-[#0E0E0F] border border-white/[0.08] text-[#B4B8C2] hover:text-white"
+                }`}
+              >
+                {tp === "all" ? "All types" : TYPE_LABELS[tp]}
+              </button>
+            ))}
+
+            {["all", "RED", "AMBER", "GREEN"].map((sev) => (
+              <button
+                key={sev}
+                type="button"
+                onClick={() => setSeverityFilter(sev)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium min-h-[36px] cursor-pointer ${
+                  severityFilter === sev
+                    ? "bg-white text-black"
+                    : "bg-[#0E0E0F] border border-white/[0.08] text-[#B4B8C2] hover:text-white"
+                }`}
+              >
+                {sev === "all"
+                  ? "All risk"
+                  : sev === "RED"
+                    ? "Red"
+                    : sev === "AMBER"
+                      ? "Amber"
+                      : "Green"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {history.length === 0 ? (
         <GlassCard className="p-8 text-center space-y-4" interactive={false}>
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.07] text-white">
             <Clock size={22} />
           </div>
-          <h2 className="text-xl font-medium text-white">No checks in this session</h2>
+          <h2 className="text-xl font-medium text-white">
+            {t(language, "noHistoryTitle")}
+          </h2>
           <p className="text-sm sm:text-base text-[#9499A3] max-w-md mx-auto">
-            Each message you check appears here temporarily so you can reopen its
-            Victim View and Evidence anytime during this visit.
+            {t(language, "noHistoryDesc")}
           </p>
           <button
             type="button"
             onClick={onGoToCheck}
             className="inline-flex items-center justify-center rounded-full bg-white text-black font-semibold px-6 py-3 min-h-[48px] cursor-pointer"
           >
-            Check a message
+            {t(language, "checkMessageBtn")}
           </button>
+        </GlassCard>
+      ) : filtered.length === 0 ? (
+        <GlassCard className="p-6 text-center text-sm text-[#9499A3]" interactive={false}>
+          No matching checks for your current search or filter.
         </GlassCard>
       ) : (
         <div className="space-y-3">
-          {history.map((entry) => {
+          {filtered.map((entry) => {
             const theme = getVerdictTheme(entry.result);
+            const TypeIcon = TYPE_ICONS[entry.type] || MessageSquare;
             const Icon =
               theme.level === "RED"
                 ? AlertOctagon
@@ -72,20 +424,26 @@ export default function HistoryTab({
                   : ShieldCheck;
 
             return (
-              <button
+              <div
                 key={entry.id}
-                type="button"
-                onClick={() => onSelectEntry(entry)}
-                className="tap-press w-full text-left rounded-[24px] bg-gradient-to-b from-[#0E0E0F] to-[#161617] hover:border-white/20 border border-white/[0.06] p-5 transition-all cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                className="history-card-flip rounded-[24px] bg-gradient-to-b from-[#0E0E0F] to-[#161617] hover:border-white/20 border border-white/[0.06] p-5 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(entry.id)}
+                    className="flex-1 text-left space-y-2 min-w-0 cursor-pointer"
+                  >
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-[#E4E4E7]">
+                        <TypeIcon size={12} />
+                        {TYPE_LABELS[entry.type] || "Message"}
+                      </span>
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${theme.badgeBg}`}
                       >
                         <Icon size={13} />
-                        {theme.chipLabel} · {entry.result.risk_score}/100
+                        {theme.chipLabel} · {entry.result?.risk_score ?? 0}/100
                       </span>
                       <span className="text-xs text-[#9499A3]">
                         {entry.timestamp}
@@ -93,34 +451,34 @@ export default function HistoryTab({
                     </div>
 
                     <div className="text-base sm:text-lg font-medium text-white truncate">
-                      {entry.result.scam_type}
+                      {entry.title || entry.result?.scam_type}
                     </div>
 
                     <p className="text-sm text-[#9499A3] line-clamp-1">
                       {entry.text}
                     </p>
+                  </button>
 
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {(entry.result.stage_reached || []).map((stage) => (
-                        <span
-                          key={stage}
-                          className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-[#D4D6DC]"
-                        >
-                          {stage}
-                        </span>
-                      ))}
-                      <span className="rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-[#9499A3]">
-                        {entry.result.analysis_mode}
-                      </span>
-                    </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadItemPdf(entry)}
+                      title="Download PDF summary"
+                      className="rounded-full bg-white/[0.07] hover:bg-white/[0.15] px-3 py-2 text-xs text-white min-h-[40px] cursor-pointer"
+                    >
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(entry.id)}
+                      className="inline-flex items-center gap-1 rounded-full bg-white text-black font-semibold px-3.5 py-2 text-xs min-h-[40px] cursor-pointer"
+                    >
+                      <span>{t(language, "reopen")}</span>
+                      <ChevronRight size={15} />
+                    </button>
                   </div>
-
-                  <span className="inline-flex items-center gap-1 text-sm font-medium text-white shrink-0">
-                    <span>Reopen</span>
-                    <ChevronRight size={17} />
-                  </span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

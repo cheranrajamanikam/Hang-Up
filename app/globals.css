@@ -47,7 +47,8 @@ body {
     rgba(255, 255, 255, 0.115) 50%,
     rgba(255, 255, 255, 0) 100%
   );
-  transform: rotate(-32deg);
+  transform: translate3d(var(--px, 0px), var(--py, 0px), 0) rotate(-32deg);
+  transition: transform 280ms ease-out;
   filter: blur(52px);
 }
 
@@ -63,7 +64,8 @@ body {
     rgba(255, 255, 255, 0.085) 50%,
     rgba(255, 255, 255, 0) 100%
   );
-  transform: rotate(-30deg);
+  transform: translate3d(calc(var(--px, 0px) * -0.8), calc(var(--py, 0px) * -0.8), 0) rotate(-30deg);
+  transition: transform 280ms ease-out;
   filter: blur(56px);
 }
 
@@ -179,6 +181,45 @@ body {
   animation: scanNode 1.1s ease-in-out infinite;
 }
 
+/* 3D Flip & Depth cards for Script Tracker and History */
+.tracker-flip-card {
+  perspective: 950px;
+}
+
+.tracker-flip-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tracker-flip-card:hover .tracker-flip-inner {
+  transform: translateZ(6px);
+}
+
+.tracker-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.tracker-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.tracker-flip-back {
+  transform: rotateY(180deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .history-card-flip {
+    transform: perspective(1000px) rotateX(0deg);
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+  }
+
+  .history-card-flip:hover {
+    transform: perspective(1000px) rotateX(2deg) translateY(-2px);
+  }
+}
+
 /* Respect prefers-reduced-motion: disable ALL motion */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -193,8 +234,19 @@ body {
   .glass-card-tilt,
   .hero-perspective,
   .hero-perspective:hover,
-  .hero-perspective:focus-within {
+  .hero-perspective:focus-within,
+  .history-card-flip,
+  .history-card-flip:hover,
+  .tracker-flip-card:hover .tracker-flip-inner {
     transform: none !important;
+  }
+
+  .light-beam-top {
+    transform: rotate(-32deg) !important;
+  }
+
+  .light-beam-bottom {
+    transform: rotate(-30deg) !important;
   }
 
   .glass-sheen {

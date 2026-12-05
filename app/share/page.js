@@ -21,6 +21,8 @@ function buildSharedPayload(searchParams) {
 export default async function SharePage({ searchParams }) {
   const resolvedParams = await searchParams;
   const combined = buildSharedPayload(resolvedParams);
+  const sharedImageFlag = resolvedParams?.sharedImage === "1";
+  const imageTooLargeFlag = resolvedParams?.imageTooLarge === "1";
   const hasContent = Boolean(combined.trim());
 
   return (
@@ -33,7 +35,13 @@ export default async function SharePage({ searchParams }) {
     >
       <HangUpApp
         initialSharedText={combined}
-        initialEmptyShareNotice={!hasContent}
+        initialSharedImageFlag={sharedImageFlag}
+        initialEmptyShareNotice={!hasContent && !sharedImageFlag && !imageTooLargeFlag}
+        initialShareError={
+          imageTooLargeFlag
+            ? "Shared screenshot was too large. Please pick a smaller image or paste the text."
+            : ""
+        }
         autoRunOnMount={hasContent}
       />
     </Suspense>

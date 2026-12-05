@@ -1,11 +1,24 @@
 import { NextResponse } from "next/server";
 import { analyzeMessage } from "@/lib/analyze";
-import { MAX_INPUT_CHARS } from "@/lib/config";
+import { MAX_INPUT_CHARS, RATE_LIMITS } from "@/lib/config";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 export const maxDuration = 30;
 
 export async function POST(request) {
   try {
+    const rate = await checkRateLimit(request, "analyze", RATE_LIMITS.analyze);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many checks right now. Please wait ${rate.resetInSeconds} seconds and try again.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.resetInSeconds) },
+        }
+      );
+    }
     let body;
     try {
       body = await request.json();
@@ -34,7 +47,8 @@ export async function POST(request) {
       );
     }
 
-    const result = await analyzeMessage(trimmed);
+    const language = typeof body?.language === "string" ? body.language : "en-IN";
+    const result = await analyzeMessage(trimmed, language);
     return NextResponse.json(result, {
       status: 200,
       headers: {
