@@ -1,3 +1,6 @@
+/**
+ * Heuristic suspicious-link review panel explicitly marked as a non-authoritative check.
+ */
 "use client";
 
 import { AlertTriangle, Link2 } from "lucide-react";

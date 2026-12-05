@@ -1,3 +1,8 @@
+/**
+ * Root application layout: configures Poppins font, mobile safe viewport, PWA metadata,
+ * and shared ambient dark-glass canvas.
+ */
+
 import { Poppins } from "next/font/google";
 import "./globals.css";
 
@@ -37,14 +42,12 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={poppins.variable}>
-      <body className="min-h-screen bg-[#050505] text-[#F5F5F7] antialiased selection:bg-white selection:text-black">
+      <body className="min-h-[100dvh] bg-[#050505] text-[#F5F5F7] antialiased selection:bg-white selection:text-black">
         <div className="light-beams" aria-hidden="true">
           <div className="light-beam-top" />
           <div className="light-beam-bottom" />
         </div>
-        <div className="relative z-10 min-h-screen flex flex-col">
-          {children}
-        </div>
+        <div className="relative z-10 min-h-[100dvh] flex flex-col">{children}</div>
       </body>
     </html>
   );

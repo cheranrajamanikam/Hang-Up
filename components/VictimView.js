@@ -1,6 +1,9 @@
+/**
+ * Calm high-contrast Victim View and >=85 full-screen red intervention screen with Read Aloud and helplines.
+ */
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -18,13 +21,16 @@ import {
   X,
 } from "lucide-react";
 import {
-  CRITICAL_INTERVENTION_THRESHOLD,
-  FEATURES,
-  SUPPORTED_LANGUAGES,
-} from "@/lib/config";
+  getPersistentAudioElement,
+  stopAllAudioPlayback,
+  unlockAudioOnGesture,
+} from "@/lib/audio";
+import { fetchJsonWithResilience } from "@/lib/clientFetch";
+import { CRITICAL_INTERVENTION_THRESHOLD, FEATURES, SUPPORTED_LANGUAGES } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { getVerdictTheme } from "@/lib/severity";
 import { getFamilyPhone, getFamilySafeWord, saveFamilyPhone } from "@/lib/storage";
+import { useBackClose } from "@/lib/useBackClose";
 import AppendContextCard from "./AppendContextCard";
 import GlassCard from "./GlassCard";
 import GuardianShield3D from "./GuardianShield3D";
@@ -46,14 +52,24 @@ export default function VictimView({
   const [showSayThis, setShowSayThis] = useState(false);
   const [showFamilyBox, setShowFamilyBox] = useState(false);
   const [showReportBox, setShowReportBox] = useState(false);
-  const [reportAnswer, setReportAnswer] = useState(null); // "YES" | "NO" | null
+  const [reportAnswer, setReportAnswer] = useState(null);
 
   const [familyPhone, setFamilyPhone] = useState("");
   const [familySafeWord, setFamilySafeWord] = useState("");
   const [copiedScript, setCopiedScript] = useState(false);
 
   const [interventionDismissed, setInterventionDismissed] = useState(false);
-  const audioRef = useRef(null);
+
+  const isCriticalIntervention =
+    Boolean(result) &&
+    Number(result.risk_score ?? 0) >= CRITICAL_INTERVENTION_THRESHOLD &&
+    !interventionDismissed;
+
+  useBackClose(
+    isCriticalIntervention,
+    () => setInterventionDismissed(true),
+    "victim-intervention"
+  );
 
   useEffect(() => {
     setSelectedLang(language);
@@ -71,24 +87,24 @@ export default function VictimView({
     setSpeakNote("");
   }, [result]);
 
+  // Stop active audio cleanly on unmount OR when mobile browser tab hides
   useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopAllAudioPlayback();
+        setIsSpeaking(false);
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopAllAudioPlayback();
     };
   }, []);
 
   if (!result) return null;
 
   const theme = getVerdictTheme(result);
-  const isCriticalIntervention =
-    Number(result.risk_score ?? 0) >= CRITICAL_INTERVENTION_THRESHOLD &&
-    !interventionDismissed;
 
   const BannerIcon =
     theme.level === "RED"
@@ -98,13 +114,7 @@ export default function VictimView({
         : ShieldCheck;
 
   function stopPlayback() {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllAudioPlayback();
     setIsSpeaking(false);
   }
 
@@ -132,10 +142,11 @@ export default function VictimView({
       return;
     }
 
+    // Unlock persistent mobile Audio element directly inside user tap gesture
+    unlockAudioOnGesture();
     setIsSpeaking(true);
     setSpeakNote("");
 
-    // English (Canada) uses browser speechSynthesis directly with lang="en-CA"
     if (selectedLang === "en-CA") {
       setTranslatedText("");
       speakWithBrowser(result.main_instruction, "en-CA");
@@ -143,31 +154,35 @@ export default function VictimView({
     }
 
     try {
-      const res = await fetch("/api/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: result.main_instruction,
-          language: selectedLang,
-        }),
-      });
-      const data = await res.json();
+      const res = await fetchJsonWithResilience(
+        "/api/speak",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: result.main_instruction,
+            language: selectedLang,
+          }),
+        },
+        { timeoutMs: 11000 }
+      );
 
-      if (data?.available && data?.audioBase64) {
+      const data = res.data;
+      if (res.ok && data?.available && data?.audioBase64) {
         if (data.translatedText && selectedLang !== "en-IN") {
           setTranslatedText(data.translatedText);
         } else {
           setTranslatedText("");
         }
 
-        const audio = new Audio(
-          `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`
-        );
-        audioRef.current = audio;
-        audio.onended = () => setIsSpeaking(false);
-        audio.onerror = () => speakWithBrowser(result.main_instruction, selectedLang);
-        await audio.play();
-        return;
+        const audio = getPersistentAudioElement();
+        if (audio) {
+          audio.src = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
+          audio.onended = () => setIsSpeaking(false);
+          audio.onerror = () => speakWithBrowser(result.main_instruction, selectedLang);
+          await audio.play();
+          return;
+        }
       }
 
       if (selectedLang !== "en-IN") {
@@ -226,9 +241,13 @@ export default function VictimView({
           <button
             type="button"
             onClick={handleReadAloud}
-            className="tap-press inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white text-black hover:bg-[#EAECEF] px-4 sm:px-5 py-2.5 min-h-[48px] text-[15px] sm:text-base font-semibold transition-colors cursor-pointer"
+            className="tap-press inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-white text-black hover:bg-[#EAECEF] px-4 sm:px-5 py-2.5 min-h-[48px] text-base font-semibold transition-colors cursor-pointer"
           >
-            {isSpeaking ? <VolumeX size={19} className="shrink-0" /> : <Volume2 size={19} className="shrink-0" />}
+            {isSpeaking ? (
+              <VolumeX size={19} className="shrink-0" />
+            ) : (
+              <Volume2 size={19} className="shrink-0" />
+            )}
             <span>{isSpeaking ? t(language, "stopReading") : t(language, "readAloud")}</span>
           </button>
         </div>
@@ -242,7 +261,6 @@ export default function VictimView({
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Button 1: What to say */}
           <button
             type="button"
             onClick={() => setShowSayThis((v) => !v)}
@@ -256,7 +274,6 @@ export default function VictimView({
             <span>{t(language, "whatToSay")}</span>
           </button>
 
-          {/* Button 2: Alert my family */}
           <button
             type="button"
             onClick={() => setShowFamilyBox((v) => !v)}
@@ -270,7 +287,6 @@ export default function VictimView({
             <span>{t(language, "alertFamily")}</span>
           </button>
 
-          {/* Button 3: Report it */}
           <button
             type="button"
             onClick={() => setShowReportBox((v) => !v)}
@@ -285,7 +301,6 @@ export default function VictimView({
           </button>
         </div>
 
-        {/* Panel 1: What to say */}
         {showSayThis && (
           <div className="rounded-2xl bg-[#101012] border border-white/15 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -295,7 +310,7 @@ export default function VictimView({
               <button
                 type="button"
                 onClick={handleCopyScript}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 px-3.5 py-2 text-sm font-medium text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 px-4 py-2 min-h-[48px] text-sm font-medium text-white cursor-pointer"
               >
                 {copiedScript ? <Check size={15} /> : <Copy size={15} />}
                 <span>{copiedScript ? "Copied" : "Copy"}</span>
@@ -307,23 +322,21 @@ export default function VictimView({
             {FEATURES.FAMILY_SAFE_WORD && (
               <p className="text-base text-[#D4D6DC]">
                 If they claim to be family: <strong>Ask them for our family safe word.</strong>
-                {familySafeWord ? " (You have a safe word saved on this device—never say it first.)" : ""}
+                {familySafeWord
+                  ? " (You have a safe word saved on this device—never say it first.)"
+                  : ""}
               </p>
             )}
           </div>
         )}
 
-        {/* Panel 2: Alert my family */}
         {showFamilyBox && (
           <div className="rounded-2xl bg-[#101012] border border-white/15 p-5 space-y-4">
             <h3 className="text-[18px] font-semibold text-white">
               Send a WhatsApp alert to family (you control when to send)
             </h3>
             <div className="space-y-2">
-              <label
-                htmlFor="family-phone-input"
-                className="block text-base text-[#D4D6DC]"
-              >
+              <label htmlFor="family-phone-input" className="block text-base text-[#D4D6DC]">
                 Optional: Save family WhatsApp number (with country code, e.g. 919876543210)
               </label>
               <input
@@ -336,7 +349,7 @@ export default function VictimView({
                   saveFamilyPhone(e.target.value);
                 }}
                 placeholder="91XXXXXXXXXX (optional)"
-                className="w-full rounded-xl bg-black/50 border border-white/15 px-4 py-3 text-[18px] text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
+                className="w-full rounded-xl bg-black/50 border border-white/15 px-4 py-3 min-h-[48px] text-[18px] text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
               />
             </div>
 
@@ -354,17 +367,16 @@ export default function VictimView({
               <ExternalLink size={18} />
             </a>
             <p className="text-sm text-[#B4B8C2]">
-              Nothing is sent automatically. WhatsApp opens with this message ready
-              for you to review and tap Send.
+              Nothing is sent automatically. WhatsApp opens with this message ready for you to
+              review and tap Send.
             </p>
           </div>
         )}
 
-        {/* Panel 3: Report it */}
         {showReportBox && (
           <div className="rounded-2xl bg-[#101012] border border-white/15 p-5 space-y-4">
             <h3 className="text-[20px] font-semibold text-white">
-              Did you lose money or share bank / OTP details?
+              {t(language, "reportQuestion")}
             </h3>
 
             <div className="flex flex-wrap gap-3">
@@ -373,11 +385,11 @@ export default function VictimView({
                 onClick={() => setReportAnswer("YES")}
                 className={`tap-press rounded-full px-6 py-3 min-h-[48px] text-[18px] font-semibold border cursor-pointer ${
                   reportAnswer === "YES"
-                    ? "bg-[#FF5A2C] text-white border-[#FF5A2C]"
+                    ? "bg-[#FF5A2C] text-black border-[#FF5A2C]"
                     : "bg-[#1A1A1D] text-white border-white/20 hover:bg-[#242428]"
                 }`}
               >
-                YES — I lost money / shared details
+                {t(language, "reportYes")}
               </button>
               <button
                 type="button"
@@ -388,7 +400,7 @@ export default function VictimView({
                     : "bg-[#1A1A1D] text-white border-white/20 hover:bg-[#242428]"
                 }`}
               >
-                NO — I did not pay or share
+                {t(language, "reportNo")}
               </button>
             </div>
 
@@ -397,8 +409,7 @@ export default function VictimView({
                 <p className="font-semibold">Act right now to freeze the transfer:</p>
                 <ol className="list-decimal list-inside space-y-2 text-[#F5F5F7]">
                   <li>
-                    Call <strong>1930</strong> immediately (National Cyber Crime
-                    Helpline).
+                    Call <strong>1930</strong> immediately (National Cyber Crime Helpline).
                   </li>
                   <li>
                     File a complaint at{" "}
@@ -441,9 +452,8 @@ export default function VictimView({
             {reportAnswer === "NO" && (
               <div className="rounded-xl bg-white/[0.05] border border-white/15 p-4 space-y-3 text-[18px] text-white">
                 <p>
-                  Report the caller&apos;s phone number or SMS on{" "}
-                  <strong>Chakshu</strong> at Sanchar Saathi so telecom authorities
-                  can block it:
+                  Report the caller&apos;s phone number or SMS on <strong>Chakshu</strong> at
+                  Sanchar Saathi so telecom authorities can block it:
                 </p>
                 <a
                   href="https://sancharsaathi.gov.in"
@@ -471,17 +481,16 @@ export default function VictimView({
 
   return (
     <>
-      {/* Full-screen Red Intervention Overlay when risk_score >= 85 */}
       {isCriticalIntervention && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="hangup-intervention-title"
-          className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#3A0C05] via-[#1B0704] to-[#050505] px-4 py-6 sm:p-8 safe-top safe-bottom"
+          className="modal-contain fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#3A0C05] via-[#1B0704] to-[#050505] px-4 py-6 sm:p-8 safe-top safe-bottom"
         >
           <div className="mx-auto max-w-3xl space-y-6 pb-10">
-            <div className="flex items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-white px-4 py-2 text-sm sm:text-base font-bold uppercase tracking-wide">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-black px-4 py-2 text-sm sm:text-base font-bold uppercase tracking-wide">
                 <AlertOctagon size={20} />
                 <span>{t(language, "highScamDanger")}</span>
               </div>
@@ -534,7 +543,7 @@ export default function VictimView({
         </div>
       )}
 
-      {/* Calm Default Victim View (No KPIs, donuts, or jargon) */}
+      {/* Calm Default Victim View */}
       <div className="mx-auto max-w-3xl space-y-6 pb-28 md:pb-10">
         <div className="flex justify-center">
           <GuardianShield3D
@@ -545,10 +554,9 @@ export default function VictimView({
           />
         </div>
 
-        {/* Full-width Severity Banner */}
         <div
           role="status"
-          className={`rounded-[28px] border p-6 sm:p-8 space-y-5 ${theme.bannerClass}`}
+          className={`rounded-[28px] border p-5 sm:p-8 space-y-5 ${theme.bannerClass}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-base font-bold tracking-wide border bg-black/35 border-white/15 text-white">
@@ -559,18 +567,16 @@ export default function VictimView({
             <button
               type="button"
               onClick={onNewCheck}
-              className="rounded-full bg-white/[0.08] hover:bg-white/[0.15] px-4 py-2 min-h-[44px] text-sm font-medium text-white cursor-pointer"
+              className="rounded-full bg-white/[0.08] hover:bg-white/[0.15] px-4 py-2.5 min-h-[48px] text-sm font-medium text-white cursor-pointer"
             >
               {t(language, "checkAnother")}
             </button>
           </div>
 
-          {/* ONE large instruction sentence */}
           <h2 className="text-2xl sm:text-4xl font-semibold text-white leading-snug">
             {result.main_instruction}
           </h2>
 
-          {/* Plain Why (max 3 short sentences, min 18px) */}
           <div className="space-y-2">
             <div className="text-sm font-semibold uppercase tracking-wider text-[#B4B8C2]">
               {t(language, "whyHeading")}
@@ -589,12 +595,10 @@ export default function VictimView({
           )}
         </div>
 
-        {/* Three Big Action Buttons */}
         <GlassCard className="p-5 sm:p-7" interactive={false}>
           {renderThreeActionButtons()}
         </GlassCard>
 
-        {/* Extracted Screenshot Text Review */}
         {result.extracted_text && (
           <GlassCard className="p-5 sm:p-6 space-y-2" interactive={false}>
             <div className="text-sm font-semibold uppercase tracking-wider text-[#B4B8C2]">
@@ -606,17 +610,14 @@ export default function VictimView({
           </GlassCard>
         )}
 
-        {/* Heuristic Link Checker */}
         <LinksCard links={result.links} language={language} />
 
-        {/* Add what they said next */}
         <AppendContextCard
           onAppend={onAppendContext}
           isUpdating={isUpdating}
           language={language}
         />
 
-        {/* Simple navigation link to Evidence tab */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-2">
           <p className="text-base text-[#B4B8C2]">{result.uncertainty}</p>
           <button

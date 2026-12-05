@@ -1,17 +1,23 @@
+/**
+ * Supabase email/password and Google OAuth modal with permanent Continue-as-guest option and Back-button support.
+ */
 "use client";
 
 import { useState } from "react";
 import { AlertCircle, Lock, Mail, UserCheck, X } from "lucide-react";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { useBackClose } from "@/lib/useBackClose";
 import ShieldLogo from "./ShieldLogo";
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone = false }) {
-  const [mode, setMode] = useState("signin"); // "signin" | "signup"
+  const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useBackClose(isOpen && !standalone, onClose, "auth");
 
   if (!isOpen) return null;
 
@@ -70,15 +76,26 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
     setError("");
     setLoading(true);
     try {
+      const redirectOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
       const { error: oauthErr } = await client.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: redirectOrigin,
         },
       });
       if (oauthErr) throw oauthErr;
     } catch (err) {
-      setError(err?.message || "Google sign-in could not be started.");
+      const msg = String(err?.message || "").toLowerCase();
+      // Handle user closing or cancelling Google sign-in cleanly without alarming banners
+      if (
+        !msg.includes("cancel") &&
+        !msg.includes("closed") &&
+        !msg.includes("access_denied")
+      ) {
+        setError(
+          "Google sign-in could not be completed. You can sign in by email or continue as guest."
+        );
+      }
       setLoading(false);
     }
   }
@@ -103,9 +120,9 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
             type="button"
             onClick={onClose}
             aria-label="Close sign in"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white cursor-pointer"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white cursor-pointer"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         )}
       </div>
@@ -114,8 +131,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
         <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-4 text-sm text-[#D4D6DC] space-y-2">
           <p className="font-medium text-white">Cloud login is optional</p>
           <p>
-            Supabase keys are not configured on this server yet. You can continue as a
-            guest right now—your history stays safely on this device.
+            Supabase keys are not configured on this server yet. You can continue as a guest
+            right now—your history stays safely on this device.
           </p>
         </div>
       ) : (
@@ -124,7 +141,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
             <button
               type="button"
               onClick={() => setMode("signin")}
-              className={`rounded-full py-2 text-xs font-medium cursor-pointer ${
+              className={`rounded-full py-2 min-h-[44px] text-xs font-medium cursor-pointer ${
                 mode === "signin" ? "bg-white text-black" : "text-[#B4B8C2]"
               }`}
             >
@@ -133,7 +150,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
             <button
               type="button"
               onClick={() => setMode("signup")}
-              className={`rounded-full py-2 text-xs font-medium cursor-pointer ${
+              className={`rounded-full py-2 min-h-[44px] text-xs font-medium cursor-pointer ${
                 mode === "signup" ? "bg-white text-black" : "text-[#B4B8C2]"
               }`}
             >
@@ -168,7 +185,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
-                className="w-full rounded-xl bg-[#070708] border border-white/15 pl-10 pr-4 py-3 text-sm text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
+                aria-label="Email address"
+                className="w-full rounded-xl bg-[#070708] border border-white/15 pl-10 pr-4 py-3 min-h-[48px] text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
               />
             </div>
 
@@ -184,7 +202,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password (min 6 characters)"
-                className="w-full rounded-xl bg-[#070708] border border-white/15 pl-10 pr-4 py-3 text-sm text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
+                aria-label="Password"
+                className="w-full rounded-xl bg-[#070708] border border-white/15 pl-10 pr-4 py-3 min-h-[48px] text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
               />
             </div>
 
@@ -234,7 +253,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
 
   if (standalone) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 py-10">
+      <div className="min-h-[100dvh] flex items-center justify-center px-4 py-10">
         {cardBody}
       </div>
     );
@@ -244,7 +263,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, standalone =
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 overflow-y-auto"
+      aria-label="Account sign in"
+      className="modal-contain fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 backdrop-blur-md p-4 safe-top safe-bottom"
     >
       {cardBody}
     </div>

@@ -1,3 +1,6 @@
+/**
+ * Glass-console Evidence view featuring KPI metrics, Guardian Shield 3D, flippable Script Tracker, and highlighted verbatim quotes.
+ */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -16,11 +19,7 @@ import {
 } from "lucide-react";
 import { PIPELINE_STAGES } from "@/lib/config";
 import { t } from "@/lib/i18n";
-import {
-  getTacticSeverityStyle,
-  getVerdictTheme,
-  SEVERITY_COLORS,
-} from "@/lib/severity";
+import { getTacticSeverityStyle, getVerdictTheme, SEVERITY_COLORS } from "@/lib/severity";
 import AppendContextCard from "./AppendContextCard";
 import GlassCard from "./GlassCard";
 import GuardianShield3D from "./GuardianShield3D";
@@ -95,9 +94,7 @@ function buildSparklinePoints(stageReached, riskScore) {
   const points = rawWeights.map((w, idx) => {
     cumulative += w;
     const scaled =
-      target === 0
-        ? 4
-        : Math.round((cumulative / maxWeight) * Math.max(10, target));
+      target === 0 ? 4 : Math.round((cumulative / maxWeight) * Math.max(10, target));
     return {
       x: 16 + idx * 47,
       y: Math.max(10, Math.min(54, 56 - Math.round((scaled / 100) * 44))),
@@ -147,8 +144,8 @@ export default function EvidenceTab({
         <GlassCard className="p-8 text-center space-y-4" interactive={false}>
           <h2 className="text-2xl font-semibold text-white">No check run yet</h2>
           <p className="text-base text-[#B4B8C2]">
-            Paste a suspicious call transcript or message in Check first to inspect
-            evidence, script stages, and verbatim highlights.
+            Paste a suspicious call transcript or message in Check first to inspect evidence,
+            script stages, and verbatim highlights.
           </p>
           <button
             type="button"
@@ -164,9 +161,7 @@ export default function EvidenceTab({
 
   const theme = getVerdictTheme(result);
   const tactics = Array.isArray(result.tactics) ? result.tactics : [];
-  const reachedSet = new Set(
-    Array.isArray(result.stage_reached) ? result.stage_reached : []
-  );
+  const reachedSet = new Set(Array.isArray(result.stage_reached) ? result.stage_reached : []);
 
   // Determine the next predicted stage index (first stage not yet reached)
   const nextStageIndex = PIPELINE_STAGES.findIndex((s) => !reachedSet.has(s.id));
@@ -217,8 +212,7 @@ export default function EvidenceTab({
           })
       : [];
 
-  const activePopoverIdx =
-    selectedTacticIdx !== null ? selectedTacticIdx : hoveredTacticIdx;
+  const activePopoverIdx = selectedTacticIdx !== null ? selectedTacticIdx : hoveredTacticIdx;
 
   const VerdictIcon =
     theme.level === "RED"
@@ -244,15 +238,16 @@ export default function EvidenceTab({
 
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.08] px-3 py-1.5 text-xs text-[#D4D6DC]">
               <Cpu size={13} />
-              <span>{t(language, "analysisMode")}: {result.analysis_mode}</span>
+              <span>
+                {t(language, "analysisMode")}: {result.analysis_mode}
+              </span>
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-white pt-1">
             {t(language, "evidenceTitle")}
           </h1>
           <p className="text-sm text-[#9499A3]">
-            Classification:{" "}
-            <span className="text-white font-medium">{result.scam_type}</span>
+            Classification: <span className="text-white font-medium">{result.scam_type}</span>
           </p>
         </div>
 
@@ -267,230 +262,223 @@ export default function EvidenceTab({
       {/* KPI Row + 3D Guardian Shield Companion */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         <div className="xl:col-span-9 flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 md:pb-0 thin-scroll">
-        {/* (a) Risk Score + Sparkline */}
-        <GlassCard
-          tintHex={theme.accentHex}
-          className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
-              Risk score
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${theme.badgeBg}`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${theme.dotClass}`} />
-              {theme.chipLabel}
-            </span>
-          </div>
-
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="text-5xl sm:text-[54px] font-light tracking-tight text-white leading-none">
-              {result.risk_score}
-            </span>
-            <span className="text-sm text-[#9499A3]">/ 100</span>
-          </div>
-
-          <div className="mt-4">
-            <svg
-              viewBox="0 0 220 64"
-              className="w-full h-16 overflow-visible"
-              aria-label="Risk progression across scam stages"
-            >
-              <path
-                d={sparkPath}
-                fill="none"
-                stroke="rgba(255,255,255,0.65)"
-                strokeWidth="2"
-                strokeLinecap="round"
-                className="animate-sparkline"
-              />
-              {sparkPoints.map((pt) => (
-                <circle
-                  key={pt.label}
-                  cx={pt.x}
-                  cy={pt.y}
-                  r="3.5"
-                  fill="#FFFFFF"
-                  stroke="#0E0E0F"
-                  strokeWidth="1.5"
-                />
-              ))}
-            </svg>
-          </div>
-        </GlassCard>
-
-        {/* (b) Red Flags Count Chip */}
-        <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
-              Red flags found
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] border border-white/[0.08] px-2.5 py-0.5 text-xs text-[#D4D6DC]">
-              <Activity size={12} />
-              {reachedSet.size} / 5 stages
-            </span>
-          </div>
-
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-5xl sm:text-[54px] font-light tracking-tight text-white leading-none">
-              {totalFlags}
-            </span>
-            <span className="text-sm text-[#9499A3]">
-              {totalFlags === 1 ? "signal" : "signals"}
-            </span>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-1.5">
-            {reachedSet.size > 0 ? (
-              PIPELINE_STAGES.filter((s) => reachedSet.has(s.id)).map((stage) => (
-                <span
-                  key={stage.id}
-                  className="rounded-full bg-[#1C1C1F] border border-white/[0.08] px-2.5 py-1 text-[11px] text-[#D4D6DC]"
-                >
-                  {stage.shortLabel}
-                </span>
-              ))
-            ) : (
-              <span className="rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 px-2.5 py-1 text-[11px] text-[#6EE7A0]">
-                No hook stages active
+          {/* (a) Risk Score + Sparkline */}
+          <GlassCard
+            tintHex={theme.accentHex}
+            className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
+                Risk score
               </span>
-            )}
-          </div>
-        </GlassCard>
-
-        {/* (c) Confidence Ring Donut */}
-        <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
-              Confidence
-            </span>
-            <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-[#B4B8C2]">
-              Model estimate
-            </span>
-          </div>
-
-          <div className="mt-3 flex items-center justify-center">
-            <div className="relative h-28 w-28 flex items-center justify-center">
-              <svg viewBox="0 0 112 112" className="h-28 w-28 -rotate-90">
-                <defs>
-                  <linearGradient id="whiteRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#FFFFFF" />
-                    <stop offset="100%" stopColor="#8E939D" />
-                  </linearGradient>
-                </defs>
-                <circle
-                  cx="56"
-                  cy="56"
-                  r={radius}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.08)"
-                  strokeWidth="9"
-                />
-                <circle
-                  cx="56"
-                  cy="56"
-                  r={radius}
-                  fill="none"
-                  stroke="url(#whiteRingGrad)"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  style={{
-                    "--dash-total": circumference,
-                    "--dash-offset": confDashOffset,
-                  }}
-                  className="animate-donut"
-                />
-              </svg>
-              <span className="absolute text-3xl font-light text-white">
-                {confPct}%
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${theme.badgeBg}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${theme.dotClass}`} />
+                {theme.chipLabel}
               </span>
             </div>
-          </div>
 
-          <p className="mt-2 text-xs text-center text-[#9499A3]">
-            Signal certainty on text pattern
-          </p>
-        </GlassCard>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="text-5xl sm:text-[54px] font-light tracking-tight text-white leading-none">
+                {result.risk_score}
+              </span>
+              <span className="text-sm text-[#9499A3]">/ 100</span>
+            </div>
 
-        {/* (d) Evidence Breakdown Ring Donut */}
-        <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
-              Evidence breakdown
-            </span>
-            <span className="text-xs text-[#9499A3]">{totalFlags} total</span>
-          </div>
-
-          <div className="mt-2 flex flex-col gap-3">
-            <div className="relative h-16 w-16 mx-auto shrink-0 flex items-center justify-center">
-              <svg viewBox="0 0 112 112" className="h-16 w-16 -rotate-90">
-                <circle
-                  cx="56"
-                  cy="56"
-                  r={radius}
+            <div className="mt-4">
+              <svg
+                viewBox="0 0 220 64"
+                className="w-full h-16 overflow-visible"
+                aria-label="Risk progression across scam stages"
+              >
+                <path
+                  d={sparkPath}
                   fill="none"
-                  stroke="rgba(255,255,255,0.08)"
-                  strokeWidth="12"
+                  stroke="rgba(255,255,255,0.65)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="animate-sparkline"
                 />
-                {totalFlags > 0 ? (
-                  donutSegments.map((seg) => (
-                    <circle
-                      key={seg.label}
-                      cx="56"
-                      cy="56"
-                      r={radius}
-                      fill="none"
-                      stroke={seg.color}
-                      strokeWidth="12"
-                      strokeDasharray={seg.dashArray}
-                      strokeDashoffset={seg.dashOffset}
-                    />
-                  ))
-                ) : (
+                {sparkPoints.map((pt) => (
+                  <circle
+                    key={pt.label}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r="3.5"
+                    fill="#FFFFFF"
+                    stroke="#0E0E0F"
+                    strokeWidth="1.5"
+                  />
+                ))}
+              </svg>
+            </div>
+          </GlassCard>
+
+          {/* (b) Red Flags Count Chip */}
+          <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
+                Red flags found
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] border border-white/[0.08] px-2.5 py-0.5 text-xs text-[#D4D6DC]">
+                <Activity size={12} />
+                {reachedSet.size} / 5 stages
+              </span>
+            </div>
+
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-5xl sm:text-[54px] font-light tracking-tight text-white leading-none">
+                {totalFlags}
+              </span>
+              <span className="text-sm text-[#9499A3]">
+                {totalFlags === 1 ? "signal" : "signals"}
+              </span>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {reachedSet.size > 0 ? (
+                PIPELINE_STAGES.filter((s) => reachedSet.has(s.id)).map((stage) => (
+                  <span
+                    key={stage.id}
+                    className="rounded-full bg-[#1C1C1F] border border-white/[0.08] px-2.5 py-1 text-[11px] text-[#D4D6DC]"
+                  >
+                    {stage.shortLabel}
+                  </span>
+                ))
+              ) : (
+                <span className="rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 px-2.5 py-1 text-[11px] text-[#6EE7A0]">
+                  No hook stages active
+                </span>
+              )}
+            </div>
+          </GlassCard>
+
+          {/* (c) Confidence Ring Donut */}
+          <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-6 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
+                Confidence
+              </span>
+              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-[#B4B8C2]">
+                Model estimate
+              </span>
+            </div>
+
+            <div className="mt-3 flex items-center justify-center">
+              <div className="relative h-28 w-28 flex items-center justify-center">
+                <svg viewBox="0 0 112 112" className="h-28 w-28 -rotate-90">
+                  <defs>
+                    <linearGradient id="whiteRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#FFFFFF" />
+                      <stop offset="100%" stopColor="#8E939D" />
+                    </linearGradient>
+                  </defs>
                   <circle
                     cx="56"
                     cy="56"
                     r={radius}
                     fill="none"
-                    stroke={SEVERITY_COLORS.Safe}
-                    strokeWidth="12"
+                    stroke="rgba(255,255,255,0.08)"
+                    strokeWidth="9"
+                  />
+                  <circle
+                    cx="56"
+                    cy="56"
+                    r={radius}
+                    fill="none"
+                    stroke="url(#whiteRingGrad)"
+                    strokeWidth="9"
+                    strokeLinecap="round"
                     strokeDasharray={circumference}
                     style={{
                       "--dash-total": circumference,
-                      "--dash-offset": 0,
+                      "--dash-offset": confDashOffset,
                     }}
                     className="animate-donut"
                   />
-                )}
-              </svg>
-              <span className="absolute text-base font-light text-white">
-                {totalFlags}
-              </span>
+                </svg>
+                <span className="absolute text-3xl font-light text-white">{confPct}%</span>
+              </div>
             </div>
 
-            <div className="w-full space-y-1 text-[11px]">
-              {breakdownItems.map((item) => (
-                <div
-                  key={item.label}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-1.5 text-[#D4D6DC]">
-                    <span
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    {item.label}
-                  </span>
-                  <span className="text-[#9499A3] tabular-nums whitespace-nowrap">
-                    {item.count} ({item.pct}%)
-                  </span>
-                </div>
-              ))}
+            <p className="mt-2 text-xs text-center text-[#9499A3]">
+              Signal certainty on text pattern
+            </p>
+          </GlassCard>
+
+          {/* (d) Evidence Breakdown Ring Donut */}
+          <GlassCard className="min-w-[270px] sm:min-w-[290px] md:min-w-0 snap-center p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wider text-[#9499A3]">
+                Evidence breakdown
+              </span>
+              <span className="text-xs text-[#9499A3]">{totalFlags} total</span>
             </div>
-          </div>
-        </GlassCard>
+
+            <div className="mt-2 flex flex-col gap-3">
+              <div className="relative h-16 w-16 mx-auto shrink-0 flex items-center justify-center">
+                <svg viewBox="0 0 112 112" className="h-16 w-16 -rotate-90">
+                  <circle
+                    cx="56"
+                    cy="56"
+                    r={radius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.08)"
+                    strokeWidth="12"
+                  />
+                  {totalFlags > 0 ? (
+                    donutSegments.map((seg) => (
+                      <circle
+                        key={seg.label}
+                        cx="56"
+                        cy="56"
+                        r={radius}
+                        fill="none"
+                        stroke={seg.color}
+                        strokeWidth="12"
+                        strokeDasharray={seg.dashArray}
+                        strokeDashoffset={seg.dashOffset}
+                      />
+                    ))
+                  ) : (
+                    <circle
+                      cx="56"
+                      cy="56"
+                      r={radius}
+                      fill="none"
+                      stroke={SEVERITY_COLORS.Safe}
+                      strokeWidth="12"
+                      strokeDasharray={circumference}
+                      style={{
+                        "--dash-total": circumference,
+                        "--dash-offset": 0,
+                      }}
+                      className="animate-donut"
+                    />
+                  )}
+                </svg>
+                <span className="absolute text-base font-light text-white">{totalFlags}</span>
+              </div>
+
+              <div className="w-full space-y-1 text-[11px]">
+                {breakdownItems.map((item) => (
+                  <div key={item.label} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[#D4D6DC]">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      {item.label}
+                    </span>
+                    <span className="text-[#9499A3] tabular-nums whitespace-nowrap">
+                      {item.count} ({item.pct}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </GlassCard>
         </div>
 
         {/* 3D Guardian Shield beside KPIs */}
@@ -508,9 +496,7 @@ export default function EvidenceTab({
             pulseKey={`${result.verdict}:${result.risk_score}`}
             size="md"
           />
-          <span className="text-[11px] text-[#9499A3]">
-            Drag to rotate · Risk glow live
-          </span>
+          <span className="text-[11px] text-[#9499A3]">Drag to rotate · Risk glow live</span>
         </GlassCard>
       </div>
 
@@ -634,9 +620,7 @@ export default function EvidenceTab({
                           <p className="text-[11px] text-[#D4D6DC] leading-snug">
                             {stage.description}
                           </p>
-                          <span className="text-[10px] text-[#9499A3]">
-                            Tap to return
-                          </span>
+                          <span className="text-[10px] text-[#9499A3]">Tap to return</span>
                         </div>
                       </div>
                     </button>
@@ -700,16 +684,10 @@ export default function EvidenceTab({
                             : "bg-white/[0.05] text-[#9499A3]"
                       }`}
                     >
-                      {isReached
-                        ? "Detected"
-                        : isPredictedNext
-                          ? "Likely Next"
-                          : "Unseen"}
+                      {isReached ? "Detected" : isPredictedNext ? "Likely Next" : "Unseen"}
                     </span>
                   </div>
-                  <p className="text-xs text-[#9499A3] mt-1">
-                    {stage.description}
-                  </p>
+                  <p className="text-xs text-[#9499A3] mt-1">{stage.description}</p>
                 </div>
 
                 {idx < PIPELINE_STAGES.length - 1 && (
@@ -737,7 +715,9 @@ export default function EvidenceTab({
             <span className="font-semibold text-white">Next watch-out: </span>
             {result.risk_score >= 25
               ? (() => {
-                  const pred = (result.predicted_next || predictedStageObj.predictedPrompt).trim();
+                  const pred = (
+                    result.predicted_next || predictedStageObj.predictedPrompt
+                  ).trim();
                   if (/^(the |they )/i.test(pred) || pred.length > 65 || pred.endsWith(".")) {
                     return pred;
                   }
@@ -755,9 +735,7 @@ export default function EvidenceTab({
             <h2 className="text-lg font-medium text-white">
               Exact phrases spotted in the message
             </h2>
-            <span className="text-xs text-[#9499A3]">
-              Tap or hover a highlight
-            </span>
+            <span className="text-xs text-[#9499A3]">Tap or hover a highlight</span>
           </div>
 
           <div className="rounded-2xl bg-[#070708] border border-white/[0.07] p-5 text-base sm:text-[17px] leading-8 text-[#E4E4E7]">
@@ -829,9 +807,7 @@ export default function EvidenceTab({
           <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-4 flex items-start gap-2.5">
             <Info size={17} className="shrink-0 text-[#B4B8C2] mt-0.5" />
             <div className="text-sm text-[#D4D6DC]">
-              <span className="font-semibold text-white">
-                I&apos;m not sure about:{" "}
-              </span>
+              <span className="font-semibold text-white">I&apos;m not sure about: </span>
               {result.uncertainty}
             </div>
           </div>
@@ -848,12 +824,17 @@ export default function EvidenceTab({
             <div className="rounded-2xl bg-[#09090A] border border-white/[0.06] p-5 text-sm text-[#B4B8C2] flex items-start gap-2.5">
               <AlertCircle size={17} className="shrink-0 text-[#22C55E] mt-0.5" />
               <span>
-                No manipulation phrases were matched verbatim. Always verify urgent
-                money or account requests using a number you trust.
+                No manipulation phrases were matched verbatim. Always verify urgent money or
+                account requests using a number you trust.
               </span>
             </div>
           ) : (
-            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1 thin-scroll">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Tactics spotted list"
+              className="space-y-3 max-h-[420px] overflow-y-auto pr-1 thin-scroll"
+            >
               {tactics.map((tactic, idx) => {
                 const sevStyle = getTacticSeverityStyle(tactic.severity);
                 return (
@@ -862,9 +843,7 @@ export default function EvidenceTab({
                     className="rounded-2xl bg-[#0A0A0B] border border-white/[0.07] p-4 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-semibold text-white">
-                        {tactic.name}
-                      </span>
+                      <span className="text-sm font-semibold text-white">{tactic.name}</span>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sevStyle.pillClass}`}
                       >
@@ -874,9 +853,7 @@ export default function EvidenceTab({
                     <p className="text-xs text-[#D4D6DC] bg-white/[0.04] rounded-lg px-2.5 py-1.5 border border-white/[0.05]">
                       &ldquo;{tactic.quote}&rdquo;
                     </p>
-                    <p className="text-xs text-[#B4B8C2] leading-relaxed">
-                      {tactic.why}
-                    </p>
+                    <p className="text-xs text-[#B4B8C2] leading-relaxed">{tactic.why}</p>
                   </div>
                 );
               })}

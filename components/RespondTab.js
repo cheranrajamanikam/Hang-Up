@@ -1,3 +1,6 @@
+/**
+ * Step-by-step Respond plan with copyable scripts, family alert message, 1930/cybercrime/Chakshu routing, and Do Not list.
+ */
 "use client";
 
 import { useState } from "react";
@@ -31,7 +34,7 @@ function CopyButton({ text, label = "Copy" }) {
     <button
       type="button"
       onClick={handleCopy}
-      className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] px-3.5 py-2 min-h-[40px] text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
+      className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.1] px-4 py-2 min-h-[48px] text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
       <span>{copied ? "Copied" : label}</span>
@@ -48,8 +51,8 @@ export default function RespondTab({ result, language = "en-IN", onGoToCheck }) 
             Action steps appear after a check
           </h2>
           <p className="text-base text-[#B4B8C2]">
-            Run a check on a call or message to get your customized script, family
-            WhatsApp alert, and official Indian reporting links.
+            Run a check on a call or message to get your customized script, family WhatsApp
+            alert, and official Indian reporting links.
           </p>
           <button
             type="button"
@@ -84,9 +87,7 @@ export default function RespondTab({ result, language = "en-IN", onGoToCheck }) 
   ];
 
   const doNotList = Array.isArray(result.do_not) ? result.do_not : [];
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
-    result.family_alert || ""
-  )}`;
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(result.family_alert || "")}`;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-28 md:pb-10">
@@ -94,9 +95,7 @@ export default function RespondTab({ result, language = "en-IN", onGoToCheck }) 
         <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-white">
           {t(language, "respondTitle")}
         </h1>
-        <p className="text-sm sm:text-base text-[#9499A3]">
-          {t(language, "respondSubtitle")}
-        </p>
+        <p className="text-sm sm:text-base text-[#9499A3]">{t(language, "respondSubtitle")}</p>
       </div>
 
       {/* Numbered Action Steps with Copy Buttons */}
@@ -113,9 +112,7 @@ export default function RespondTab({ result, language = "en-IN", onGoToCheck }) 
                   {idx + 1}
                 </span>
                 <div className="space-y-1">
-                  <h3 className="text-base font-semibold text-white">
-                    {step.title}
-                  </h3>
+                  <h3 className="text-base font-semibold text-white">{step.title}</h3>
                   <p className="text-sm sm:text-base text-[#D4D6DC] leading-relaxed">
                     {step.detail}
                   </p>
@@ -207,8 +204,7 @@ export default function RespondTab({ result, language = "en-IN", onGoToCheck }) 
                 No money lost — want to block the scammer?
               </div>
               <p className="text-[#B4B8C2] text-sm">
-                Report suspected fraud numbers, WhatsApp calls, or SMS links on
-                Chakshu.
+                Report suspected fraud numbers, WhatsApp calls, or SMS links on Chakshu.
               </p>
               <a
                 href="https://sancharsaathi.gov.in"

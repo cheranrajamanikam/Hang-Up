@@ -1,3 +1,6 @@
+/**
+ * Incremental follow-up card ("Add what they said next") appended to the active scam check.
+ */
 "use client";
 
 import { useState } from "react";
@@ -6,11 +9,7 @@ import { FEATURES } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import GlassCard from "./GlassCard";
 
-export default function AppendContextCard({
-  onAppend,
-  isUpdating,
-  language = "en-IN",
-}) {
+export default function AppendContextCard({ onAppend, isUpdating, language = "en-IN" }) {
   const [nextLine, setNextLine] = useState("");
 
   if (!FEATURES.APPEND_CONTEXT || !onAppend) return null;

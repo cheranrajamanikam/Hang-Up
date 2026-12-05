@@ -1,3 +1,6 @@
+/**
+ * Live Call Simulation workbench with SpeechRecognition, MediaRecorder fallback, ~3 words/sec demo script, and live risk/stage escalation.
+ */
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,15 +16,13 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { startAudioCapture } from "@/lib/audio";
-import {
-  CALL_ANALYSIS_WINDOW_CHARS,
-  FEATURES,
-  PIPELINE_STAGES,
-} from "@/lib/config";
+import { classifyMicError, startAudioCapture } from "@/lib/audio";
+import { fetchJsonWithResilience } from "@/lib/clientFetch";
+import { CALL_ANALYSIS_WINDOW_CHARS, FEATURES, PIPELINE_STAGES } from "@/lib/config";
 import { getDemoScript } from "@/lib/demoScripts";
 import { t } from "@/lib/i18n";
 import { SEVERITY_COLORS } from "@/lib/severity";
+import { useBackClose } from "@/lib/useBackClose";
 import GlassCard from "./GlassCard";
 
 /**
@@ -61,9 +62,11 @@ export default function CallDemoTab({
   const [statusMessage, setStatusMessage] = useState("");
 
   const isRunningRef = useRef(false);
+  const captureModeRef = useRef("idle");
   const transcriptRef = useRef("");
   const wordsSinceCheckRef = useRef(0);
   const lastCheckAtRef = useRef(0);
+  const lastSpeechAtRef = useRef(0);
   const inFlightRef = useRef(false);
   const prevStateRef = useRef("LISTENING");
 
@@ -71,13 +74,44 @@ export default function CallDemoTab({
   const chunkStopRef = useRef(null);
   const demoIntervalRef = useRef(null);
   const loopIntervalRef = useRef(null);
+  const silenceTimerRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const scrollBoxRef = useRef(null);
+  const typedInputRef = useRef(null);
+
+  const showIntervention = callState === "INTERVENTION" && !interventionDismissed;
+  useBackClose(
+    showIntervention,
+    () => setInterventionDismissed(true),
+    "call-demo-intervention"
+  );
 
   useEffect(() => {
     if (scrollBoxRef.current) {
       scrollBoxRef.current.scrollTop = scrollBoxRef.current.scrollHeight;
     }
   }, [finalTranscript, interimText]);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.wakeLock?.request) {
+        wakeLockRef.current = await navigator.wakeLock.request("screen");
+      }
+    } catch {
+      // Wake lock unsupported or blocked cleanly
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    try {
+      if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      }
+    } catch {
+      // Ignore release errors
+    }
+  }, []);
 
   const runLiveAnalysis = useCallback(
     async (textToAnalyze, force = false) => {
@@ -95,13 +129,21 @@ export default function CallDemoTab({
 
       try {
         const windowText = cleaned.slice(-CALL_ANALYSIS_WINDOW_CHARS);
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: windowText, language }),
-        });
-        if (!res.ok) return null;
-        const data = await res.json();
+        const res = await fetchJsonWithResilience(
+          "/api/analyze",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: windowText, language }),
+          },
+          { timeoutMs: 13000 }
+        );
+
+        if (!res.ok || !res.data) {
+          if (res.error) setStatusMessage(res.error);
+          return null;
+        }
+        const data = res.data;
         setLiveResult(data);
 
         const nextState = evaluateCallState(data);
@@ -131,10 +173,9 @@ export default function CallDemoTab({
   const appendWords = useCallback((chunkText) => {
     const clean = String(chunkText || "").trim();
     if (!clean) return;
-    const next = transcriptRef.current
-      ? `${transcriptRef.current} ${clean}`
-      : clean;
+    const next = transcriptRef.current ? `${transcriptRef.current} ${clean}` : clean;
     transcriptRef.current = next;
+    lastSpeechAtRef.current = Date.now();
     wordsSinceCheckRef.current += clean.split(/\s+/).filter(Boolean).length;
     setFinalTranscript(next);
   }, []);
@@ -142,13 +183,19 @@ export default function CallDemoTab({
   const stopAllCapture = useCallback(
     async ({ saveHistory = true } = {}) => {
       isRunningRef.current = false;
+      captureModeRef.current = "idle";
       setIsRunning(false);
       setCaptureMode("idle");
       setInterimText("");
+      releaseWakeLock();
 
       if (loopIntervalRef.current) {
         clearInterval(loopIntervalRef.current);
         loopIntervalRef.current = null;
+      }
+      if (silenceTimerRef.current) {
+        clearInterval(silenceTimerRef.current);
+        silenceTimerRef.current = null;
       }
       if (demoIntervalRef.current) {
         clearInterval(demoIntervalRef.current);
@@ -174,21 +221,35 @@ export default function CallDemoTab({
 
       const fullText = transcriptRef.current.trim();
       if (saveHistory && fullText && onSaveCallToHistory) {
-        const finalAnalysis =
-          (await runLiveAnalysis(fullText, true)) || liveResult;
+        const finalAnalysis = (await runLiveAnalysis(fullText, true)) || liveResult;
         if (finalAnalysis) {
           onSaveCallToHistory(fullText, finalAnalysis);
           setStatusMessage("Call transcript & summary saved to History.");
         }
       }
     },
-    [liveResult, onSaveCallToHistory, runLiveAnalysis]
+    [liveResult, onSaveCallToHistory, releaseWakeLock, runLiveAnalysis]
   );
 
+  // Re-acquire wake lock and restart SpeechRecognition when tab returns visible
   useEffect(() => {
+    function handleVisibilityChange() {
+      if (!isRunningRef.current || document.hidden) return;
+      requestWakeLock();
+      if (captureModeRef.current === "speech" && recognitionRef.current) {
+        try {
+          recognitionRef.current.start();
+        } catch {
+          // Already active
+        }
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       isRunningRef.current = false;
       if (loopIntervalRef.current) clearInterval(loopIntervalRef.current);
+      if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
       if (demoIntervalRef.current) clearInterval(demoIntervalRef.current);
       if (recognitionRef.current) {
         try {
@@ -199,10 +260,11 @@ export default function CallDemoTab({
         }
       }
       if (chunkStopRef.current) {
-        chunkStopRef.current().catch(() => {});
+        Promise.resolve(chunkStopRef.current()).catch(() => {});
       }
+      releaseWakeLock();
     };
-  }, []);
+  }, [releaseWakeLock, requestWakeLock]);
 
   function startAgentLoop() {
     if (loopIntervalRef.current) clearInterval(loopIntervalRef.current);
@@ -216,9 +278,10 @@ export default function CallDemoTab({
   }
 
   async function startChunkFallback() {
+    captureModeRef.current = "chunks";
     setCaptureMode("chunks");
     setStatusMessage(
-      "Browser speech recognition unsupported — recording 5-second clips via Sarvam STT (never stored)."
+      "Using MediaRecorder 5-second audio clips -> /api/transcribe (never stored)."
     );
 
     let active = true;
@@ -239,23 +302,23 @@ export default function CallDemoTab({
         if (blob && blob.size > 0) {
           const form = new FormData();
           form.append("file", blob, filename);
-          const res = await fetch("/api/transcribe", {
-            method: "POST",
-            body: form,
-          });
-          const data = await res.json();
-          if (data?.available && data?.transcript) {
-            appendWords(data.transcript);
+          const res = await fetchJsonWithResilience(
+            "/api/transcribe",
+            { method: "POST", body: form },
+            { timeoutMs: 12000 }
+          );
+          if (res.ok && res.data?.available && res.data?.transcript) {
+            appendWords(res.data.transcript);
             if (wordsSinceCheckRef.current >= 15) {
               runLiveAnalysis(transcriptRef.current, true);
             }
           }
         }
-      } catch {
+      } catch (err) {
         await handle?.cancel?.();
-        setStatusMessage(
-          "Microphone unavailable. Use 'Play demo script' or type caller lines below."
-        );
+        setStatusMessage(classifyMicError(err));
+        captureModeRef.current = "script";
+        setCaptureMode("script");
         break;
       }
     }
@@ -269,11 +332,13 @@ export default function CallDemoTab({
     prevStateRef.current = "LISTENING";
     transcriptRef.current = "";
     wordsSinceCheckRef.current = 0;
+    lastSpeechAtRef.current = Date.now();
     setFinalTranscript("");
     setInterimText("");
     isRunningRef.current = true;
     setIsRunning(true);
 
+    requestWakeLock();
     startAgentLoop();
 
     const SpeechRec =
@@ -285,6 +350,7 @@ export default function CallDemoTab({
       return;
     }
 
+    captureModeRef.current = "speech";
     setCaptureMode("speech");
     setStatusMessage("Listening live via browser SpeechRecognition...");
 
@@ -293,7 +359,25 @@ export default function CallDemoTab({
     recognition.interimResults = true;
     recognition.lang = language;
 
+    // Watchdog auto-restarts SpeechRecognition on silent Android timeouts
+    if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
+    silenceTimerRef.current = setInterval(() => {
+      if (
+        isRunningRef.current &&
+        captureModeRef.current === "speech" &&
+        Date.now() - lastSpeechAtRef.current > 12000 &&
+        recognitionRef.current === recognition
+      ) {
+        try {
+          recognition.stop();
+        } catch {
+          // onend restarts cleanly
+        }
+      }
+    }, 6000);
+
     recognition.onresult = (event) => {
+      lastSpeechAtRef.current = Date.now();
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const res = event.results[i];
@@ -312,19 +396,36 @@ export default function CallDemoTab({
     recognition.onerror = (event) => {
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         recognition.onend = null;
+        if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
         setStatusMessage(
-          "Microphone permission blocked or speech service unavailable. Use 'Play demo script' or type below."
+          "Microphone permission denied. Type caller lines below or tap 'Play demo script'."
         );
+        captureModeRef.current = "script";
         setCaptureMode("script");
+        typedInputRef.current?.focus();
+      } else if (event.error === "network" || event.error === "audio-capture") {
+        // Switch automatically to MediaRecorder chunk pipeline when SpeechRecognition fails
+        recognition.onend = null;
+        if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
+        try {
+          recognition.stop();
+        } catch {
+          // Ignore
+        }
+        startChunkFallback();
       }
     };
 
     recognition.onend = () => {
-      if (isRunningRef.current && recognitionRef.current === recognition) {
+      if (
+        isRunningRef.current &&
+        captureModeRef.current === "speech" &&
+        recognitionRef.current === recognition
+      ) {
         try {
           recognition.start();
         } catch {
-          // Ignore restart race
+          // Ignore rapid restart race
         }
       }
     };
@@ -353,8 +454,10 @@ export default function CallDemoTab({
     setInterimText("");
 
     isRunningRef.current = true;
+    captureModeRef.current = "script";
     setIsRunning(true);
     setCaptureMode("script");
+    requestWakeLock();
     startAgentLoop();
 
     const words = getDemoScript(language).split(/\s+/).filter(Boolean);
@@ -376,7 +479,7 @@ export default function CallDemoTab({
       if (wordsSinceCheckRef.current >= 15) {
         runLiveAnalysis(transcriptRef.current, true);
       }
-    }, 330); // ~3 words/second
+    }, 330);
   }
 
   function handleAddTypedLine(e) {
@@ -385,6 +488,7 @@ export default function CallDemoTab({
     if (!cleaned) return;
     if (!isRunningRef.current) {
       isRunningRef.current = true;
+      captureModeRef.current = "script";
       setIsRunning(true);
       setCaptureMode("script");
       startAgentLoop();
@@ -423,16 +527,16 @@ export default function CallDemoTab({
 
   return (
     <>
-      {/* Full-screen Red Intervention triggered only when risk >= 85 & >= 2 stages incl. fear/payment */}
-      {callState === "INTERVENTION" && !interventionDismissed && (
+      {showIntervention && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#3A0C05] via-[#1B0704] to-[#050505] px-4 py-6 sm:p-8 safe-top safe-bottom"
+          aria-label="Live Call Scam Alert"
+          className="modal-contain fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#3A0C05] via-[#1B0704] to-[#050505] px-4 py-6 sm:p-8 safe-top safe-bottom"
         >
           <div className="mx-auto max-w-2xl space-y-6">
             <div className="rounded-[28px] border-2 border-[#FF5A2C] bg-black/55 p-6 sm:p-8 space-y-5">
-              <div className="inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-white px-4 py-1.5 text-sm font-bold uppercase">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-black px-4 py-1.5 text-sm font-bold uppercase">
                 <AlertOctagon size={18} />
                 <span>Live Call Alert</span>
               </div>
@@ -445,9 +549,7 @@ export default function CallDemoTab({
                 {liveResult?.main_instruction}
               </p>
 
-              <p className="text-[18px] text-[#E4E4E7]">
-                {t(language, "cannotEndCallNote")}
-              </p>
+              <p className="text-[18px] text-[#E4E4E7]">{t(language, "cannotEndCallNote")}</p>
 
               <div className="rounded-2xl bg-[#1A0D0A] border border-[#FF5A2C]/40 p-4">
                 <div className="text-xs uppercase font-semibold text-[#FF8C6B] mb-1">
@@ -484,13 +586,15 @@ export default function CallDemoTab({
       )}
 
       <div className="mx-auto max-w-5xl space-y-6 pb-28 md:pb-10">
-        {/* Simulation Notice Banner */}
         <div className="rounded-2xl bg-white/[0.05] border border-white/[0.1] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-[#E4E4E7]">
           <div className="flex items-center gap-2">
-            <Radio size={16} className={isRunning ? "text-[#22C55E] animate-pulse" : "text-[#B4B8C2]"} />
+            <Radio
+              size={16}
+              className={isRunning ? "text-[#22C55E] animate-pulse" : "text-[#B4B8C2]"}
+            />
             <span>
-              <strong>Simulation:</strong> HangUp analyzes speech you provide; it does
-              not intercept real calls. Text only—no audio is stored.
+              <strong>Simulation:</strong> HangUp analyzes speech you provide; it does not
+              intercept real calls. Text only—no audio is stored.
             </span>
           </div>
           <span
@@ -501,7 +605,6 @@ export default function CallDemoTab({
           </span>
         </div>
 
-        {/* Main Controls + Live Risk / 3D Shield */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <GlassCard className="lg:col-span-7 p-5 sm:p-6 space-y-4" interactive={false}>
             <div className="flex flex-wrap items-center gap-3">
@@ -518,7 +621,7 @@ export default function CallDemoTab({
                 <button
                   type="button"
                   onClick={() => stopAllCapture({ saveHistory: true })}
-                  className="tap-press inline-flex items-center gap-2.5 rounded-full bg-[#FF5A2C] text-white font-semibold px-6 py-3.5 min-h-[52px] text-base cursor-pointer"
+                  className="tap-press inline-flex items-center gap-2.5 rounded-full bg-[#FF5A2C] text-black font-semibold px-6 py-3.5 min-h-[52px] text-base cursor-pointer"
                 >
                   <Square size={16} fill="currentColor" />
                   <span>Stop & save call</span>
@@ -536,52 +639,57 @@ export default function CallDemoTab({
             </div>
 
             {statusMessage && (
-              <p className="text-xs sm:text-sm text-[#B4B8C2]">{statusMessage}</p>
+              <p role="status" className="text-xs sm:text-sm text-[#B4B8C2]">
+                {statusMessage}
+              </p>
             )}
 
-            {/* Live Scrolling Transcript */}
             <div
               ref={scrollBoxRef}
+              tabIndex={0}
+              role="region"
+              aria-label="Live call transcript"
               aria-live="polite"
               className="h-56 overflow-y-auto rounded-2xl bg-[#070708] border border-white/[0.08] p-4 text-base leading-relaxed text-[#E4E4E7] thin-scroll"
             >
               {finalTranscript || interimText ? (
                 <>
                   <span>{finalTranscript} </span>
-                  {interimText && (
-                    <span className="text-[#9499A3] italic">{interimText}</span>
-                  )}
+                  {interimText && <span className="text-[#9499A3] italic">{interimText}</span>}
                 </>
               ) : (
                 <span className="text-[#8E939D]">
-                  Tap &ldquo;Start call simulation&rdquo; and speak on speakerphone, or
-                  tap &ldquo;Play demo script&rdquo; to feed a realistic scammer script
-                  word by word.
+                  Tap &ldquo;Start call simulation&rdquo; and speak on speakerphone, or tap
+                  &ldquo;Play demo script&rdquo; to feed a realistic scammer script word by
+                  word.
                 </span>
               )}
             </div>
 
-            {/* Typed Fallback Input */}
             <form onSubmit={handleAddTypedLine} className="flex gap-2">
+              <label htmlFor="call-demo-typed-line" className="sr-only">
+                Type what the caller said
+              </label>
               <input
+                ref={typedInputRef}
+                id="call-demo-typed-line"
                 type="text"
                 value={typedLine}
                 onChange={(e) => setTypedLine(e.target.value)}
                 placeholder="Type what the caller just said (fallback)..."
-                className="flex-1 rounded-full bg-[#09090A] border border-white/[0.1] px-4 py-2.5 min-h-[46px] text-sm sm:text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/35"
+                className="flex-1 rounded-full bg-[#09090A] border border-white/[0.1] px-4 py-2.5 min-h-[48px] text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/35"
               />
               <button
                 type="submit"
                 disabled={!typedLine.trim()}
                 aria-label="Send simulated line"
-                className="inline-flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white px-4 min-h-[46px] cursor-pointer"
+                className="inline-flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white px-4 min-h-[48px] min-w-[48px] cursor-pointer"
               >
                 <Send size={16} />
               </button>
             </form>
           </GlassCard>
 
-          {/* Live Risk Meter + Shield Slot */}
           <GlassCard
             tintHex={
               riskScore >= 85
@@ -640,9 +748,8 @@ export default function CallDemoTab({
           </GlassCard>
         </div>
 
-        {/* Live Script Tracker Strip */}
         <GlassCard className="p-5 sm:p-6 space-y-4" interactive={false}>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-medium text-white">
               Live Script Tracker ({reachedSet.size} / 5 stages detected)
             </h2>
@@ -670,13 +777,9 @@ export default function CallDemoTab({
                 >
                   <div className="flex items-center justify-between text-[11px] mb-1">
                     <span>0{idx + 1}</span>
-                    <span>
-                      {reached ? "Detected" : predicted ? "Next" : "Pending"}
-                    </span>
+                    <span>{reached ? "Detected" : predicted ? "Next" : "Pending"}</span>
                   </div>
-                  <div className="text-sm font-semibold text-white">
-                    {stage.shortLabel}
-                  </div>
+                  <div className="text-sm font-semibold text-white">{stage.shortLabel}</div>
                 </div>
               );
             })}

@@ -1,9 +1,14 @@
+/**
+ * Primary Check screen for pasting/typing, voice capture, screenshot upload/camera, and samples.
+ */
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
+  Camera,
+  Download,
   ImagePlus,
   Lock,
   Mic,
@@ -11,13 +16,9 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { startAudioCapture } from "@/lib/audio";
-import {
-  FEATURES,
-  MAX_AUDIO_SECONDS,
-  MAX_INPUT_CHARS,
-  PIPELINE_STAGES,
-} from "@/lib/config";
+import { classifyMicError, startAudioCapture } from "@/lib/audio";
+import { fetchJsonWithResilience } from "@/lib/clientFetch";
+import { FEATURES, MAX_AUDIO_SECONDS, MAX_INPUT_CHARS, PIPELINE_STAGES } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { compressScreenshot } from "@/lib/image";
 import { SAMPLE_MESSAGES } from "@/lib/samples";
@@ -35,6 +36,8 @@ export default function CheckTab({
   error,
   onRetry,
   iosHint,
+  canInstall = false,
+  onInstallClick,
 }) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -42,10 +45,13 @@ export default function CheckTab({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceMessage, setVoiceMessage] = useState("");
   const [activeScanStage, setActiveScanStage] = useState(0);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const recorderRef = useRef(null);
   const timerRef = useRef(null);
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const textareaRef = useRef(null);
 
   // Animate Script Tracker nodes left-to-right while AI runs
   useEffect(() => {
@@ -58,6 +64,21 @@ export default function CheckTab({
     }, 520);
     return () => clearInterval(interval);
   }, [isAnalyzing]);
+
+  // Detect Android/iOS soft keyboard via visualViewport so sticky CTA doesn't obscure typing
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    const baseHeight = window.innerHeight;
+
+    function handleViewportChange() {
+      const heightDiff = baseHeight - vv.height;
+      setKeyboardOpen(heightDiff > 140 && window.innerWidth < 768);
+    }
+
+    vv.addEventListener("resize", handleViewportChange);
+    return () => vv.removeEventListener("resize", handleViewportChange);
+  }, []);
 
   // Cleanup recorder if component unmounts
   useEffect(() => {
@@ -93,24 +114,24 @@ export default function CheckTab({
       const form = new FormData();
       form.append("file", blob, filename);
 
-      const res = await fetch("/api/transcribe", {
-        method: "POST",
-        body: form,
-      });
+      const res = await fetchJsonWithResilience(
+        "/api/transcribe",
+        { method: "POST", body: form },
+        { timeoutMs: 14000 }
+      );
 
-      const data = await res.json();
-      if (!data?.available || !data?.transcript) {
-        setVoiceMessage(data?.error || "Voice not available, please type or paste.");
+      if (!res.ok || !res.data?.available || !res.data?.transcript) {
+        setVoiceMessage(
+          res.data?.error || res.error || "Voice not available, please type or paste."
+        );
         return;
       }
 
       const combined = text.trim()
-        ? `${text.trim()}\n${data.transcript}`
-        : data.transcript;
+        ? `${text.trim()}\n${res.data.transcript}`
+        : res.data.transcript;
       onTextChange(combined.slice(0, MAX_INPUT_CHARS));
-      setVoiceMessage(
-        "Voice converted to text. Please review it below and tap Check now."
-      );
+      setVoiceMessage("Voice converted to text. Please review it below and tap Check now.");
     } catch {
       setVoiceMessage("Voice not available, please type or paste.");
     } finally {
@@ -135,8 +156,8 @@ export default function CheckTab({
           stopAndTranscribe();
         }
       }, 1000);
-    } catch {
-      setVoiceMessage("Voice not available, please type or paste.");
+    } catch (err) {
+      setVoiceMessage(classifyMicError(err));
     }
   }
 
@@ -197,13 +218,10 @@ export default function CheckTab({
       </div>
 
       {/* Main Input Card */}
-      <GlassCard className="p-5 sm:p-8">
+      <GlassCard className="p-4 sm:p-8">
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="scam-input"
-              className="text-sm sm:text-base font-medium text-white"
-            >
+            <label htmlFor="scam-input" className="text-sm sm:text-base font-medium text-white">
               {t(language, "inputLabel")}
             </label>
             <div className="flex items-center gap-2">
@@ -215,9 +233,9 @@ export default function CheckTab({
                   type="button"
                   onClick={() => onTextChange("")}
                   aria-label="Clear text"
-                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] px-2.5 py-1 text-xs text-[#D4D6DC] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1.5 min-h-[48px] text-xs text-[#D4D6DC] cursor-pointer"
                 >
-                  <X size={12} />
+                  <X size={13} />
                   {t(language, "clear")}
                 </button>
               )}
@@ -225,18 +243,29 @@ export default function CheckTab({
           </div>
 
           <textarea
+            ref={textareaRef}
             id="scam-input"
             rows={5}
             maxLength={MAX_INPUT_CHARS}
             value={text}
+            onFocus={() => {
+              try {
+                textareaRef.current?.scrollIntoView({
+                  block: "nearest",
+                  behavior: "smooth",
+                });
+              } catch {
+                // Ignore
+              }
+            }}
             onChange={(e) => onTextChange(e.target.value)}
             placeholder={t(language, "inputPlaceholder")}
             className="w-full rounded-2xl bg-[#070708] border border-white/[0.08] focus:border-white/35 focus:outline-none p-4 text-base sm:text-lg text-white placeholder:text-[#8E939D] leading-relaxed resize-y min-h-[150px]"
           />
 
-          {/* Voice Recording Row */}
+          {/* Voice & Screenshot Row */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {!isRecording ? (
                 <button
                   type="button"
@@ -246,20 +275,16 @@ export default function CheckTab({
                 >
                   <Mic size={17} />
                   <span>
-                    {isTranscribing
-                      ? t(language, "transcribing")
-                      : t(language, "recordVoice")}
+                    {isTranscribing ? t(language, "transcribing") : t(language, "recordVoice")}
                   </span>
-                  <span className="text-xs text-[#9499A3]">
-                    {t(language, "maxSeconds")}
-                  </span>
+                  <span className="text-xs text-[#9499A3]">{t(language, "maxSeconds")}</span>
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={stopAndTranscribe}
-                    className="tap-press inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-white px-4 py-2.5 min-h-[48px] text-sm font-semibold cursor-pointer"
+                    className="tap-press inline-flex items-center gap-2 rounded-full bg-[#FF5A2C] text-black px-4 py-2.5 min-h-[48px] text-sm font-semibold cursor-pointer"
                   >
                     <Square size={15} fill="currentColor" />
                     <span>
@@ -269,7 +294,7 @@ export default function CheckTab({
                   <button
                     type="button"
                     onClick={handleCancelRecording}
-                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] hover:bg-white/[0.12] px-3.5 py-2.5 min-h-[48px] text-xs font-medium text-[#D4D6DC] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] hover:bg-white/[0.12] px-4 py-2.5 min-h-[48px] text-xs font-medium text-[#D4D6DC] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -282,6 +307,16 @@ export default function CheckTab({
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    aria-label="Choose screenshot image"
+                    onChange={handleImagePicked}
+                    className="hidden"
+                  />
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    aria-label="Capture photo with camera"
                     onChange={handleImagePicked}
                     className="hidden"
                   />
@@ -293,10 +328,18 @@ export default function CheckTab({
                   >
                     <ImagePlus size={17} />
                     <span>
-                      {isReadingImage
-                        ? "Reading image..."
-                        : t(language, "uploadScreenshot")}
+                      {isReadingImage ? "Reading image..." : t(language, "uploadScreenshot")}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    disabled={isTranscribing || isAnalyzing || isReadingImage}
+                    aria-label="Take photo of screen or letter"
+                    title="Take photo with camera"
+                    className="tap-press md:hidden inline-flex items-center justify-center rounded-full bg-[#1B1B1E] hover:bg-[#252529] border border-white/[0.1] w-12 h-12 text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Camera size={18} />
                   </button>
                 </>
               )}
@@ -309,7 +352,10 @@ export default function CheckTab({
           </div>
 
           {voiceMessage && (
-            <p className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3.5 py-2.5 text-sm text-[#D4D6DC]">
+            <p
+              role="status"
+              className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3.5 py-2.5 text-sm text-[#D4D6DC]"
+            >
               {voiceMessage}
             </p>
           )}
@@ -332,9 +378,7 @@ export default function CheckTab({
                     <div className="text-sm font-medium text-white truncate">
                       {sample.id}. {sample.label}
                     </div>
-                    <div className="text-xs text-[#9499A3] truncate">
-                      {sample.tag}
-                    </div>
+                    <div className="text-xs text-[#9499A3] truncate">{sample.tag}</div>
                   </div>
                   <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#D4D6DC]">
                     {t(language, "load")}
@@ -357,16 +401,20 @@ export default function CheckTab({
               <button
                 type="button"
                 onClick={onRetry}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-black px-4 py-2 min-h-[44px] text-xs font-semibold shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-black px-5 py-2.5 min-h-[48px] text-sm font-semibold shrink-0 cursor-pointer"
               >
-                <RefreshCw size={14} />
+                <RefreshCw size={15} />
                 {t(language, "retry")}
               </button>
             </div>
           )}
 
-          {/* Primary CTA (sticky above mobile tab bar on small screens) */}
-          <div className="sticky bottom-[76px] md:static z-30 pt-1">
+          {/* Primary CTA (sticky above mobile tab bar unless virtual keyboard is open) */}
+          <div
+            className={`${
+              keyboardOpen ? "static" : "sticky bottom-[76px] md:static"
+            } z-30 pt-1`}
+          >
             <button
               type="button"
               onClick={() => onAnalyze(text)}
@@ -386,11 +434,9 @@ export default function CheckTab({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium text-white">
-                Scanning scam script stages...
+                {t(language, "scanningTitle")}
               </span>
-              <span className="text-xs text-[#9499A3]">
-                Checking rules & AI signals
-              </span>
+              <span className="text-xs text-[#9499A3]">{t(language, "scanningSubtitle")}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
               {PIPELINE_STAGES.map((stage, idx) => {
@@ -398,17 +444,17 @@ export default function CheckTab({
                 return (
                   <div
                     key={stage.id}
-                    className={`rounded-2xl border p-3 transition-all ${
+                    className={`rounded-2xl border p-3.5 transition-all duration-300 ${
                       isLit
-                        ? "border-white/50 bg-white/[0.08] animate-scan-node"
-                        : "border-white/[0.06] bg-[#0A0A0B]"
+                        ? "border-white/50 bg-white/[0.06] animate-scan-node"
+                        : "border-white/[0.06] bg-[#0B0B0C]"
                     }`}
                   >
                     <div className="text-[11px] uppercase tracking-wider text-[#9499A3]">
                       0{idx + 1}
                     </div>
                     <div className="text-sm font-medium text-white mt-0.5">
-                      {stage.label}
+                      {stage.shortLabel}
                     </div>
                   </div>
                 );
@@ -418,11 +464,23 @@ export default function CheckTab({
         </GlassCard>
       )}
 
+      {canInstall && onInstallClick && (
+        <div className="flex justify-center min-[400px]:hidden">
+          <button
+            type="button"
+            onClick={onInstallClick}
+            className="inline-flex items-center gap-2 rounded-full bg-white/[0.09] border border-white/[0.12] px-5 py-2.5 min-h-[48px] text-sm font-medium text-white cursor-pointer"
+          >
+            <Download size={16} />
+            <span>{t(language, "installApp")}</span>
+          </button>
+        </div>
+      )}
+
       {iosHint && (
         <p className="text-center text-xs text-[#9499A3] px-4">
-          Tip for iPhone: tap <span className="text-white font-medium">Share</span>{" "}
-          then <span className="text-white font-medium">Add to Home Screen</span>{" "}
-          for quick one-tap access.
+          iPhone tip: tap Safari&apos;s Share button and choose &ldquo;Add to Home Screen&rdquo;
+          to keep HangUp one tap away.
         </p>
       )}
     </div>

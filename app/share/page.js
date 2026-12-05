@@ -1,3 +1,6 @@
+/**
+ * Android Web Share Target v2 landing view accepting shared text, URLs, or screenshot bridges.
+ */
 import { Suspense } from "react";
 import HangUpApp from "@/components/HangUpApp";
 import { MAX_INPUT_CHARS } from "@/lib/config";

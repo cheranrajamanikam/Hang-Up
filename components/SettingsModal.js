@@ -1,3 +1,6 @@
+/**
+ * Local-only device settings modal for Family Safe Word and saved family WhatsApp number.
+ */
 "use client";
 
 import { useState } from "react";
@@ -9,11 +12,14 @@ import {
   saveFamilyPhone,
   saveFamilySafeWord,
 } from "@/lib/storage";
+import { useBackClose } from "@/lib/useBackClose";
 
 export default function SettingsModal({ isOpen, onClose, onSaved }) {
   const [safeWord, setSafeWord] = useState(() => getFamilySafeWord());
   const [familyPhone, setFamilyPhone] = useState(() => getFamilyPhone());
   const [saved, setSaved] = useState(false);
+
+  useBackClose(isOpen, onClose, "settings");
 
   if (!isOpen) return null;
 
@@ -34,7 +40,7 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="hangup-settings-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+      className="modal-contain fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 backdrop-blur-md p-4 safe-top safe-bottom"
     >
       <div className="w-full max-w-md rounded-[28px] bg-gradient-to-b from-[#111113] to-[#17171A] border border-white/10 p-6 space-y-5 shadow-2xl">
         <div className="flex items-center justify-between">
@@ -45,9 +51,9 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white cursor-pointer"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white cursor-pointer"
           >
-            <X size={17} />
+            <X size={18} />
           </button>
         </div>
 
@@ -62,8 +68,8 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
                 <span>Family Safe Word</span>
               </label>
               <p className="text-xs text-[#B4B8C2] leading-relaxed">
-                Agree on a private family code word ahead of time so if someone calls
-                claiming an emergency, you can ask for it to confirm it is really them.
+                Agree on a private family code word ahead of time so if someone calls claiming
+                an emergency, you can ask for it to confirm it is really them.
               </p>
               <input
                 id="settings-safe-word"
@@ -72,7 +78,7 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
                 value={safeWord}
                 onChange={(e) => setSafeWord(e.target.value)}
                 placeholder="e.g. MangoTree9"
-                className="w-full rounded-xl bg-[#080809] border border-white/15 px-3.5 py-2.5 text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
+                className="w-full rounded-xl bg-[#080809] border border-white/15 px-3.5 py-2.5 min-h-[48px] text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
               />
             </div>
           )}
@@ -92,7 +98,7 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
               value={familyPhone}
               onChange={(e) => setFamilyPhone(e.target.value)}
               placeholder="91XXXXXXXXXX (optional)"
-              className="w-full rounded-xl bg-[#080809] border border-white/15 px-3.5 py-2.5 text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
+              className="w-full rounded-xl bg-[#080809] border border-white/15 px-3.5 py-2.5 min-h-[48px] text-base text-white placeholder:text-[#8E939D] focus:outline-none focus:border-white/40"
             />
           </div>
 

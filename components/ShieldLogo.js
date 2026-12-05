@@ -1,3 +1,6 @@
+/**
+ * Minimal HangUp brand shield SVG mark.
+ */
 export default function ShieldLogo({ size = 22, className = "" }) {
   return (
     <svg
